@@ -136,8 +136,10 @@ let countdownRemaining = LEVELS[1].countdownDuration;
 let startTime = 0;
 let elapsedTime = 0;
 let scorePenalty = 0;
+let hitsCount = 0;
 let finalScore = 0;
 let finalStars = 0;
+let scoreBreakdown = null;
 let lastTimestamp = 0;
 
 // Interactive swimming condition switches
@@ -231,6 +233,8 @@ function resetGame() {
   waterFlowActive = false;
   speedZoneTimer = 0;
   scorePenalty = 0;
+  hitsCount = 0;
+  scoreBreakdown = null;
   updateSwitchUI();
   updateLevelUI();
   gameState = "countdown";
@@ -617,6 +621,7 @@ function checkObstacleCollisions() {
       player.vx = Math.min(player.vx * 0.25, ADVANCED_SIM_DATA.obstacles.hitKnockbackVx);
       player.stamina = Math.max(0, player.stamina - ADVANCED_SIM_DATA.obstacles.hitStaminaLoss);
       scorePenalty += ADVANCED_SIM_DATA.obstacles.hitPenaltyPoints;
+      hitsCount += 1;
       updateStaminaUI();
       spawnRipple(obs.x, obs.y);
       floatingWarnings.push({
@@ -761,14 +766,32 @@ function calculateScore(timeSec, staminaVal) {
   const cfg = LEVELS[currentLevel];
   const timeBonus = Math.max(0, Math.round((cfg.targetTime - timeSec) * 100));
   const staminaBonus = Math.round((staminaVal / cfg.maxStamina) * 300);
-  const levelBonus = currentLevel === 4 ? 750 : currentLevel === 3 ? 500 : currentLevel === 2 ? 250 : 0;
-  const score = Math.max(0, 500 + levelBonus + timeBonus + staminaBonus - scorePenalty);
+  const levelBonus =
+    currentLevel === 4 ? 750 : currentLevel === 3 ? 500 : currentLevel === 2 ? 250 : 0;
+  const baseScore = 500 + levelBonus;
+  const score = Math.max(0, baseScore + timeBonus + staminaBonus - scorePenalty);
 
   let stars = 1;
   if (timeSec <= cfg.targetTime) stars = 2;
   if (timeSec <= cfg.targetTime * 0.78) stars = 3;
 
-  return { score, stars };
+  let rank = "C";
+  if (stars === 3 && hitsCount === 0) rank = "S";
+  else if (stars === 3 || (stars === 2 && hitsCount <= 1)) rank = "A";
+  else if (stars === 2) rank = "B";
+
+  return {
+    score,
+    stars,
+    breakdown: {
+      baseScore,
+      timeBonus,
+      staminaBonus,
+      obstaclePenalty: scorePenalty,
+      hitsCount,
+      rank,
+    },
+  };
 }
 
 function update(dt, timestamp) {
@@ -935,6 +958,7 @@ function update(dt, timestamp) {
     const result = calculateScore(elapsedTime, player.stamina);
     finalScore = result.score;
     finalStars = result.stars;
+    scoreBreakdown = result.breakdown;
 
     if (finalScore < cfg.targetScore) {
       gameState = "lost";
@@ -1593,55 +1617,46 @@ function drawFinishOverlay() {
   }
 
   const starText = "★".repeat(finalStars) + "☆".repeat(3 - finalStars);
+  const bd = scoreBreakdown || {
+    baseScore: 500,
+    timeBonus: 0,
+    staminaBonus: 0,
+    obstaclePenalty: 0,
+    hitsCount: 0,
+    rank: "C",
+  };
 
-  if (currentLevel === 4) {
-    // Dedicated Level 4 Grand Championship Victory Screen
-    ctx.fillStyle = "#fde047";
-    ctx.font = "bold 36px system-ui, sans-serif";
-    ctx.fillText("🏆 GRAND CHAMPIONSHIP WINNER!", POOL.width / 2, POOL.height / 2 - 66);
-
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "28px system-ui, sans-serif";
-    ctx.fillText(starText, POOL.width / 2, POOL.height / 2 - 22);
-
-    ctx.font = "20px system-ui, sans-serif";
-    ctx.fillStyle = "#bae6fd";
-    ctx.fillText(
-      `Final Time: ${elapsedTime.toFixed(2)}s   |   Final Score: ${finalScore}`,
-      POOL.width / 2,
-      POOL.height / 2 + 20
-    );
-
-    ctx.font = "16px system-ui, sans-serif";
-    ctx.fillStyle = "#86efac";
-    ctx.fillText(
-      "You mastered all 4 levels! Press R to race again",
-      POOL.width / 2,
-      POOL.height / 2 + 58
-    );
-    ctx.restore();
-    return;
-  }
-
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 38px system-ui, sans-serif";
-  ctx.fillText(`Level ${currentLevel} Complete!`, POOL.width / 2, POOL.height / 2 - 58);
-
-  ctx.fillStyle = "#fde047";
-  ctx.font = "32px system-ui, sans-serif";
-  ctx.fillText(starText, POOL.width / 2, POOL.height / 2 - 14);
-
-  ctx.font = "20px system-ui, sans-serif";
-  ctx.fillStyle = "#bae6fd";
+  ctx.fillStyle = currentLevel === 4 ? "#fde047" : "#ffffff";
+  ctx.font = currentLevel === 4 ? "bold 34px system-ui, sans-serif" : "bold 36px system-ui, sans-serif";
   ctx.fillText(
-    `Race Time: ${elapsedTime.toFixed(2)}s   |   Score: ${finalScore}`,
+    currentLevel === 4 ? "🏆 GRAND CHAMPIONSHIP WINNER!" : `Level ${currentLevel} Complete!`,
     POOL.width / 2,
-    POOL.height / 2 + 28
+    POOL.height / 2 - 96
   );
 
+  ctx.fillStyle = "#fde047";
+  ctx.font = "26px system-ui, sans-serif";
+  ctx.fillText(`${starText}   (Rank ${bd.rank})`, POOL.width / 2, POOL.height / 2 - 58);
+
+  // Final Performance Summary
   ctx.font = "16px system-ui, sans-serif";
-  ctx.fillStyle = "#cbd5e1";
-  const actionHint = `Press N for Level ${currentLevel + 1}  |  Press R to race again`;
+  ctx.fillStyle = "#e2e8f0";
+  ctx.fillText(
+    `Time: ${elapsedTime.toFixed(2)}s (+${bd.timeBonus})  |  Stamina Bonus: +${bd.staminaBonus}  |  Hits: ${bd.hitsCount} (-${bd.obstaclePenalty})`,
+    POOL.width / 2,
+    POOL.height / 2 - 16
+  );
+
+  ctx.font = "bold 22px system-ui, sans-serif";
+  ctx.fillStyle = "#bae6fd";
+  ctx.fillText(`Total Score: ${finalScore}`, POOL.width / 2, POOL.height / 2 + 22);
+
+  ctx.font = "16px system-ui, sans-serif";
+  ctx.fillStyle = currentLevel === 4 ? "#86efac" : "#cbd5e1";
+  const actionHint =
+    currentLevel === 4
+      ? "You mastered all 4 levels! Press R to race again"
+      : `Press N for Level ${currentLevel + 1}  |  Press R to race again`;
   ctx.fillText(actionHint, POOL.width / 2, POOL.height / 2 + 64);
   ctx.restore();
 }
