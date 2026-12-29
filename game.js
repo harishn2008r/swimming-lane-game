@@ -63,6 +63,7 @@ let player;
 let ripples = [];
 let obstacles = [];
 let waterCurrents = [];
+let recoveryZones = [];
 let floatingWarnings = [];
 let gameState = "countdown"; // "countdown" | "playing" | "finished" | "lost"
 let countdownRemaining = LEVELS[1].countdownDuration;
@@ -137,6 +138,7 @@ function resetGame() {
   floatingWarnings = [];
   obstacles = createObstacles(startLane, currentLevel);
   waterCurrents = createCurrents(currentLevel);
+  recoveryZones = createRecoveryZones(currentLevel);
   waterFlowActive = false;
   speedZoneTimer = 0;
   scorePenalty = 0;
@@ -177,6 +179,25 @@ function toggleWaterFlow() {
 function activateSpeedZone() {
   speedZoneTimer = SPEED_ZONE.duration;
   updateSwitchUI();
+}
+
+function createRecoveryZones(levelId) {
+  if (levelId === 2) {
+    return [
+      { startX: 320, endX: 400, regenMultiplier: 2.2 },
+      { startX: 615, endX: 665, regenMultiplier: 2.2 },
+    ];
+  }
+  return [{ startX: 470, endX: 555, regenMultiplier: 2.2 }];
+}
+
+function getActiveRecoveryZone() {
+  for (const rz of recoveryZones) {
+    if (player.x >= rz.startX && player.x <= rz.endX) {
+      return rz;
+    }
+  }
+  return null;
 }
 
 function createCurrents(levelId) {
@@ -609,12 +630,16 @@ function update(dt, timestamp) {
 
   player.moving = Math.hypot(player.vx, player.vy) > 15;
 
-  // Restore stamina gradually when resting (not stroking for 0.6s)
+  // Restore stamina gradually when resting (faster inside a Recovery Zone)
+  const activeRecovery = getActiveRecoveryZone();
+  const restDelay = activeRecovery ? 0.25 : 0.6;
+  const regenMultiplier = activeRecovery ? activeRecovery.regenMultiplier : 1.0;
+
   const timeSinceStroke = (timestamp - player.lastStrokeTime) / 1000;
-  if (timeSinceStroke > 0.6 && player.stamina < player.maxStamina) {
+  if (timeSinceStroke > restDelay && player.stamina < player.maxStamina) {
     player.stamina = Math.min(
       player.maxStamina,
-      player.stamina + player.staminaRegenRate * dt
+      player.stamina + player.staminaRegenRate * regenMultiplier * dt
     );
     if (player.exhausted && player.stamina >= player.exhaustedRecoveryThreshold) {
       player.exhausted = false;
@@ -697,6 +722,26 @@ function drawWaterBackground(timeSec) {
 function drawConditionOverlays(timeSec) {
   const laneTop = player.lane * POOL.laneHeight;
   const laneH = POOL.laneHeight;
+
+  // Special recovery zones
+  for (const rz of recoveryZones) {
+    const width = rz.endX - rz.startX;
+    ctx.save();
+    ctx.fillStyle = "rgba(34, 197, 94, 0.2)";
+    ctx.fillRect(rz.startX, laneTop + 4, width, laneH - 8);
+
+    ctx.strokeStyle = "rgba(74, 222, 128, 0.75)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 4]);
+    ctx.strokeRect(rz.startX, laneTop + 4, width, laneH - 8);
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = "#bbf7d0";
+    ctx.font = "bold 11px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("RECOVERY +", rz.startX + width / 2, laneTop + 16);
+    ctx.restore();
+  }
 
   // Challenging pool water current zones with clear direction indicators
   for (const cur of waterCurrents) {
