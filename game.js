@@ -62,6 +62,7 @@ let unlockedLevel = Number(localStorage.getItem("swim_unlocked_level") || "1");
 let player;
 let ripples = [];
 let obstacles = [];
+let waterCurrents = [];
 let floatingWarnings = [];
 let gameState = "countdown"; // "countdown" | "playing" | "finished" | "lost"
 let countdownRemaining = LEVELS[1].countdownDuration;
@@ -135,6 +136,7 @@ function resetGame() {
   ripples = [];
   floatingWarnings = [];
   obstacles = createObstacles(startLane, currentLevel);
+  waterCurrents = createCurrents(currentLevel);
   waterFlowActive = false;
   speedZoneTimer = 0;
   scorePenalty = 0;
@@ -175,6 +177,19 @@ function toggleWaterFlow() {
 function activateSpeedZone() {
   speedZoneTimer = SPEED_ZONE.duration;
   updateSwitchUI();
+}
+
+function createCurrents(levelId) {
+  if (levelId === 2) {
+    return [
+      { startX: 170, endX: 310, direction: -1, force: 145, label: "HEAD CURRENT ◀" },
+      { startX: 460, endX: 610, direction: 1, force: 130, label: "TAIL CURRENT ▶" },
+      { startX: 670, endX: 790, direction: -1, force: 165, label: "STRONG CURRENT ◀" },
+    ];
+  }
+  return [
+    { startX: 300, endX: 460, direction: -1, force: 75, label: "HEAD CURRENT ◀" },
+  ];
 }
 
 function createObstacles(laneIndex, levelId) {
@@ -537,6 +552,11 @@ function update(dt, timestamp) {
   if (waterFlowActive) {
     player.vx += 110 * dt;
   }
+  for (const cur of waterCurrents) {
+    if (player.x >= cur.startX && player.x <= cur.endX) {
+      player.vx += cur.direction * cur.force * dt;
+    }
+  }
   if (keys.left) {
     player.vx = Math.max(-player.maxSpeedX * 0.4, player.vx - 260 * dt);
   }
@@ -658,7 +678,47 @@ function drawWaterBackground(timeSec) {
 }
 
 function drawConditionOverlays(timeSec) {
-  // Water flow current indicators
+  const laneTop = player.lane * POOL.laneHeight;
+  const laneH = POOL.laneHeight;
+
+  // Challenging pool water current zones with clear direction indicators
+  for (const cur of waterCurrents) {
+    const width = cur.endX - cur.startX;
+    const isTail = cur.direction > 0;
+    ctx.save();
+    ctx.fillStyle = isTail
+      ? "rgba(56, 189, 248, 0.22)"
+      : "rgba(249, 115, 22, 0.22)";
+    ctx.fillRect(cur.startX, laneTop + 4, width, laneH - 8);
+
+    // Animated directional chevrons
+    ctx.strokeStyle = isTail
+      ? "rgba(186, 230, 253, 0.75)"
+      : "rgba(253, 186, 116, 0.8)";
+    ctx.lineWidth = 2.5;
+    const spacing = 28;
+    const offset = ((timeSec * 70) % spacing) * cur.direction;
+    const midY = laneTop + laneH * 0.5;
+
+    for (let x = cur.startX + 16; x < cur.endX - 12; x += spacing) {
+      const cx = x + offset;
+      if (cx < cur.startX + 8 || cx > cur.endX - 8) continue;
+      ctx.beginPath();
+      ctx.moveTo(cx - 5 * cur.direction, midY - 7);
+      ctx.lineTo(cx + 4 * cur.direction, midY);
+      ctx.lineTo(cx - 5 * cur.direction, midY + 7);
+      ctx.stroke();
+    }
+
+    // Clear direction label
+    ctx.fillStyle = isTail ? "#bae6fd" : "#fed7aa";
+    ctx.font = "bold 11px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(cur.label, cur.startX + width / 2, laneTop + laneH - 10);
+    ctx.restore();
+  }
+
+  // Water flow switch current indicators
   if (waterFlowActive) {
     ctx.save();
     ctx.strokeStyle = "rgba(186, 230, 253, 0.45)";
