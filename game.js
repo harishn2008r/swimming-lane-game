@@ -73,6 +73,7 @@ const LEVELS = {
     id: 1,
     name: "Level 1: Beginner Sprint",
     targetTime: 15.0,
+    targetScore: 600,
     timeLimit: null, // No hard fail timer on Level 1
     countdownDuration: 3,
     maxStamina: 100,
@@ -84,6 +85,7 @@ const LEVELS = {
     id: 2,
     name: "Level 2: Pro Current Challenge",
     targetTime: 12.5,
+    targetScore: 850,
     timeLimit: 15.0, // Strict 15.0s limit
     countdownDuration: 3,
     maxStamina: 80,
@@ -95,6 +97,7 @@ const LEVELS = {
     id: 3,
     name: "Level 3: Championship Rapid",
     targetTime: 11.5,
+    targetScore: 1100,
     timeLimit: 13.5, // Strict 13.5s limit
     countdownDuration: 3,
     maxStamina: 75,
@@ -847,10 +850,18 @@ function update(dt, timestamp) {
 
   // Check finish line
   if (player.x + player.radius >= POOL.finishX) {
-    gameState = "finished";
+    const cfg = LEVELS[currentLevel];
     const result = calculateScore(elapsedTime, player.stamina);
     finalScore = result.score;
     finalStars = result.stars;
+
+    if (finalScore < cfg.targetScore) {
+      gameState = "lost";
+      statusDisplay.textContent = "Score Too Low";
+      return;
+    }
+
+    gameState = "finished";
     statusDisplay.textContent = "Finished!";
     statusDisplay.classList.add("finished");
 
@@ -1367,8 +1378,8 @@ function drawCountdownOverlay() {
   ctx.fillStyle = "#f8fafc";
   ctx.font = "600 18px system-ui, sans-serif";
   const goalText = cfg.timeLimit
-    ? `${cfg.name} — Time Limit: ${cfg.timeLimit.toFixed(0)}s`
-    : `${cfg.name} — Target: ${cfg.targetTime.toFixed(0)}s`;
+    ? `${cfg.name} — Limit: ${cfg.timeLimit.toFixed(0)}s | Target Score: ${cfg.targetScore}`
+    : `${cfg.name} — Target: ${cfg.targetTime.toFixed(0)}s | Target Score: ${cfg.targetScore}`;
   ctx.fillText(goalText, POOL.width / 2, POOL.height / 2 + 48);
   ctx.restore();
 }
@@ -1382,14 +1393,24 @@ function drawFinishOverlay() {
   ctx.textAlign = "center";
 
   if (gameState === "lost") {
+    const cfg = LEVELS[currentLevel];
+    const isScoreFail = finalScore > 0 && finalScore < cfg.targetScore;
     ctx.fillStyle = "#f87171";
     ctx.font = "bold 38px system-ui, sans-serif";
-    ctx.fillText(`Time's Up! Level ${currentLevel} Failed`, POOL.width / 2, POOL.height / 2 - 24);
+    ctx.fillText(
+      isScoreFail
+        ? `Score Too Low! (${finalScore} / ${cfg.targetScore})`
+        : `Time's Up! Level ${currentLevel} Failed`,
+      POOL.width / 2,
+      POOL.height / 2 - 24
+    );
 
     ctx.font = "18px system-ui, sans-serif";
     ctx.fillStyle = "#e2e8f0";
     ctx.fillText(
-      `Use Flow (F) and Speed Zone (Z) to beat the ${LEVELS[currentLevel].timeLimit.toFixed(0)}s limit!`,
+      isScoreFail
+        ? "Avoid obstacles and save stamina to reach the target score!"
+        : `Use Flow (F) and Speed Zone (Z) to beat the ${cfg.timeLimit ? cfg.timeLimit.toFixed(0) : cfg.targetTime.toFixed(0)}s limit!`,
       POOL.width / 2,
       POOL.height / 2 + 16
     );
