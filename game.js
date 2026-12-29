@@ -1,6 +1,9 @@
 const canvas = document.getElementById("poolCanvas");
 const ctx = canvas.getContext("2d");
 
+const levelTitle = document.getElementById("level-title");
+const lvl1Btn = document.getElementById("lvl1-btn");
+const lvl2Btn = document.getElementById("lvl2-btn");
 const laneDisplay = document.getElementById("lane-display");
 const staminaFill = document.getElementById("stamina-fill");
 const staminaDisplay = document.getElementById("stamina-display");
@@ -30,18 +33,38 @@ const keys = {
   right: false,
 };
 
-const LEVEL_1 = {
-  name: "Level 1: Beginner Sprint",
-  targetTime: 15.0,
-  countdownDuration: 3, // seconds: 3, 2, 1, GO!
+const LEVELS = {
+  1: {
+    id: 1,
+    name: "Level 1: Beginner Sprint",
+    targetTime: 15.0,
+    timeLimit: null, // No hard fail timer on Level 1
+    countdownDuration: 3,
+    maxStamina: 100,
+    staminaCostPerStroke: 13,
+    staminaRegenRate: 14,
+  },
+  2: {
+    id: 2,
+    name: "Level 2: Pro Current Challenge",
+    targetTime: 12.0,
+    timeLimit: 14.0, // Must finish before 14.0s or lose
+    countdownDuration: 3,
+    maxStamina: 85,
+    staminaCostPerStroke: 14,
+    staminaRegenRate: 11,
+  },
 };
+
+let currentLevel = 1;
+let unlockedLevel = Number(localStorage.getItem("swim_unlocked_level") || "1");
 
 let player;
 let ripples = [];
 let obstacles = [];
 let floatingWarnings = [];
-let gameState = "countdown"; // "countdown" | "playing" | "finished"
-let countdownRemaining = LEVEL_1.countdownDuration;
+let gameState = "countdown"; // "countdown" | "playing" | "finished" | "lost"
+let countdownRemaining = LEVELS[1].countdownDuration;
 let startTime = 0;
 let elapsedTime = 0;
 let scorePenalty = 0;
@@ -58,7 +81,29 @@ const SPEED_ZONE = {
   duration: 5.0,
 };
 
+function updateLevelUI() {
+  const cfg = LEVELS[currentLevel];
+  levelTitle.textContent = cfg.name;
+  lvl1Btn.classList.toggle("active", currentLevel === 1);
+  lvl2Btn.classList.toggle("active", currentLevel === 2);
+
+  if (unlockedLevel >= 2) {
+    lvl2Btn.disabled = false;
+    lvl2Btn.textContent = "Level 2";
+  } else {
+    lvl2Btn.disabled = true;
+    lvl2Btn.textContent = "🔒 Level 2";
+  }
+}
+
+function selectLevel(levelId) {
+  if (levelId > unlockedLevel) return;
+  currentLevel = levelId;
+  resetGame();
+}
+
 function resetGame() {
+  const cfg = LEVELS[currentLevel];
   const startLane = 2; // 0-indexed (Lane 3)
   player = {
     x: POOL.startX - 18,
@@ -73,10 +118,10 @@ function resetGame() {
     dragX: 2.6,
     dragY: 7.0,
     strokeImpulse: 125,
-    stamina: 100,
-    maxStamina: 100,
-    staminaCostPerStroke: 13,
-    staminaRegenRate: 14,
+    stamina: cfg.maxStamina,
+    maxStamina: cfg.maxStamina,
+    staminaCostPerStroke: cfg.staminaCostPerStroke,
+    staminaRegenRate: cfg.staminaRegenRate,
     exhausted: false,
     exhaustedRecoveryThreshold: 25,
     lastStrokeTime: 0,
@@ -89,13 +134,14 @@ function resetGame() {
 
   ripples = [];
   floatingWarnings = [];
-  obstacles = createObstacles(startLane);
+  obstacles = createObstacles(startLane, currentLevel);
   waterFlowActive = false;
   speedZoneTimer = 0;
   scorePenalty = 0;
   updateSwitchUI();
+  updateLevelUI();
   gameState = "countdown";
-  countdownRemaining = LEVEL_1.countdownDuration;
+  countdownRemaining = cfg.countdownDuration;
   startTime = 0;
   elapsedTime = 0;
   finalScore = 0;
@@ -131,10 +177,80 @@ function activateSpeedZone() {
   updateSwitchUI();
 }
 
-function createObstacles(laneIndex) {
+function createObstacles(laneIndex, levelId) {
   const laneTop = laneIndex * POOL.laneHeight;
   const laneH = POOL.laneHeight;
   const centerY = laneTop + laneH * 0.5;
+
+  if (levelId === 2) {
+    return [
+      {
+        baseX: 220,
+        baseY: centerY,
+        x: 220,
+        y: centerY,
+        radius: 14,
+        kind: "ring",
+        pattern: "vertical",
+        range: laneH * 0.32,
+        speed: 3.1,
+        phase: 0,
+        cooldown: 0,
+      },
+      {
+        baseX: 370,
+        baseY: laneTop + laneH * 0.32,
+        x: 370,
+        y: laneTop + laneH * 0.32,
+        radius: 15,
+        kind: "buoy",
+        pattern: "horizontal",
+        range: 60,
+        speed: 2.7,
+        phase: 1.0,
+        cooldown: 0,
+      },
+      {
+        baseX: 520,
+        baseY: centerY,
+        x: 520,
+        y: centerY,
+        radius: 14,
+        kind: "ring",
+        pattern: "orbit",
+        range: 26,
+        speed: 3.0,
+        phase: 2.0,
+        cooldown: 0,
+      },
+      {
+        baseX: 660,
+        baseY: laneTop + laneH * 0.68,
+        x: 660,
+        y: laneTop + laneH * 0.68,
+        radius: 15,
+        kind: "buoy",
+        pattern: "horizontal",
+        range: 55,
+        speed: 2.9,
+        phase: 0.5,
+        cooldown: 0,
+      },
+      {
+        baseX: 770,
+        baseY: centerY,
+        x: 770,
+        y: centerY,
+        radius: 15,
+        kind: "buoy",
+        pattern: "vertical",
+        range: laneH * 0.32,
+        speed: 3.3,
+        phase: 1.7,
+        cooldown: 0,
+      },
+    ];
+  }
 
   return [
     {
@@ -250,7 +366,10 @@ function checkObstacleCollisions() {
 }
 
 function updateStaminaUI() {
-  const pct = Math.max(0, Math.min(100, Math.round(player.stamina)));
+  const pct = Math.max(
+    0,
+    Math.min(100, Math.round((player.stamina / player.maxStamina) * 100))
+  );
   staminaFill.style.width = `${pct}%`;
   staminaDisplay.textContent = player.exhausted ? `${pct}% (Tired)` : `${pct}%`;
 
@@ -272,6 +391,9 @@ function handleKeyDown(e) {
   if (key === "arrowleft" || key === "a") keys.left = true;
   if (key === "arrowright" || key === "d") keys.right = true;
   if (key === "r") resetGame();
+  if (key === "n" && gameState === "finished" && currentLevel === 1) {
+    selectLevel(2);
+  }
   if (!e.repeat && key === "f") toggleWaterFlow();
   if (!e.repeat && key === "z") activateSpeedZone();
 
@@ -330,6 +452,8 @@ function handleKeyDown(e) {
 
 window.addEventListener("keydown", handleKeyDown);
 window.addEventListener("keyup", handleKeyUp);
+lvl1Btn.addEventListener("click", () => selectLevel(1));
+lvl2Btn.addEventListener("click", () => selectLevel(2));
 flowSwitchBtn.addEventListener("click", toggleWaterFlow);
 zoneSwitchBtn.addEventListener("click", activateSpeedZone);
 restartBtn.addEventListener("click", resetGame);
@@ -343,14 +467,16 @@ function spawnRipple(x, y) {
   });
 }
 
-function calculateScore(timeSec, staminaPct) {
-  const timeBonus = Math.max(0, Math.round((LEVEL_1.targetTime - timeSec) * 100));
-  const staminaBonus = Math.round(staminaPct * 3);
-  const score = Math.max(0, 500 + timeBonus + staminaBonus - scorePenalty);
+function calculateScore(timeSec, staminaVal) {
+  const cfg = LEVELS[currentLevel];
+  const timeBonus = Math.max(0, Math.round((cfg.targetTime - timeSec) * 100));
+  const staminaBonus = Math.round((staminaVal / cfg.maxStamina) * 300);
+  const levelBonus = currentLevel === 2 ? 250 : 0;
+  const score = Math.max(0, 500 + levelBonus + timeBonus + staminaBonus - scorePenalty);
 
   let stars = 1;
-  if (timeSec <= LEVEL_1.targetTime) stars = 2;
-  if (timeSec <= LEVEL_1.targetTime * 0.75) stars = 3;
+  if (timeSec <= cfg.targetTime) stars = 2;
+  if (timeSec <= cfg.targetTime * 0.78) stars = 3;
 
   return { score, stars };
 }
@@ -368,7 +494,7 @@ function update(dt, timestamp) {
     return;
   }
 
-  if (gameState === "finished") {
+  if (gameState === "finished" || gameState === "lost") {
     updateRipples(dt);
     return;
   }
@@ -380,7 +506,18 @@ function update(dt, timestamp) {
 
   if (gameState === "playing") {
     elapsedTime = (timestamp - startTime) / 1000;
-    timerDisplay.textContent = `${elapsedTime.toFixed(2)}s`;
+    const limit = LEVELS[currentLevel].timeLimit;
+    if (limit !== null) {
+      const remaining = Math.max(0, limit - elapsedTime);
+      timerDisplay.textContent = `${elapsedTime.toFixed(2)}s / ${limit.toFixed(0)}s`;
+      if (remaining <= 0) {
+        gameState = "lost";
+        statusDisplay.textContent = "Time's Up!";
+        return;
+      }
+    } else {
+      timerDisplay.textContent = `${elapsedTime.toFixed(2)}s`;
+    }
   }
 
   // Update temporary speed control zone timer
@@ -476,6 +613,12 @@ function update(dt, timestamp) {
     finalStars = result.stars;
     statusDisplay.textContent = "Finished!";
     statusDisplay.classList.add("finished");
+
+    if (currentLevel === 1 && unlockedLevel < 2) {
+      unlockedLevel = 2;
+      localStorage.setItem("swim_unlocked_level", "2");
+      updateLevelUI();
+    }
   }
 }
 
@@ -866,29 +1009,53 @@ function drawCountdownOverlay() {
   ctx.textBaseline = "middle";
   ctx.fillText(label, POOL.width / 2, POOL.height / 2 - 10);
 
+  const cfg = LEVELS[currentLevel];
   ctx.fillStyle = "#f8fafc";
   ctx.font = "600 18px system-ui, sans-serif";
-  ctx.fillText(
-    `${LEVEL_1.name} — Target: ${LEVEL_1.targetTime.toFixed(0)}s`,
-    POOL.width / 2,
-    POOL.height / 2 + 48
-  );
+  const goalText = cfg.timeLimit
+    ? `${cfg.name} — Time Limit: ${cfg.timeLimit.toFixed(0)}s`
+    : `${cfg.name} — Target: ${cfg.targetTime.toFixed(0)}s`;
+  ctx.fillText(goalText, POOL.width / 2, POOL.height / 2 + 48);
   ctx.restore();
 }
 
 function drawFinishOverlay() {
-  if (gameState !== "finished") return;
+  if (gameState !== "finished" && gameState !== "lost") return;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(15, 23, 42, 0.7)";
+  ctx.fillRect(0, 0, POOL.width, POOL.height);
+  ctx.textAlign = "center";
+
+  if (gameState === "lost") {
+    ctx.fillStyle = "#f87171";
+    ctx.font = "bold 38px system-ui, sans-serif";
+    ctx.fillText("Time's Up! Level 2 Failed", POOL.width / 2, POOL.height / 2 - 24);
+
+    ctx.font = "18px system-ui, sans-serif";
+    ctx.fillStyle = "#e2e8f0";
+    ctx.fillText(
+      "Use Flow (F) and Speed Zone (Z) to beat the 14s limit!",
+      POOL.width / 2,
+      POOL.height / 2 + 16
+    );
+
+    ctx.font = "16px system-ui, sans-serif";
+    ctx.fillStyle = "#cbd5e1";
+    ctx.fillText(
+      "Press R or click Restart to try again",
+      POOL.width / 2,
+      POOL.height / 2 + 52
+    );
+    ctx.restore();
+    return;
+  }
 
   const starText = "★".repeat(finalStars) + "☆".repeat(3 - finalStars);
 
-  ctx.save();
-  ctx.fillStyle = "rgba(15, 23, 42, 0.65)";
-  ctx.fillRect(0, 0, POOL.width, POOL.height);
-
   ctx.fillStyle = "#ffffff";
   ctx.font = "bold 38px system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText("Level 1 Complete!", POOL.width / 2, POOL.height / 2 - 58);
+  ctx.fillText(`Level ${currentLevel} Complete!`, POOL.width / 2, POOL.height / 2 - 58);
 
   ctx.fillStyle = "#fde047";
   ctx.font = "32px system-ui, sans-serif";
@@ -904,11 +1071,11 @@ function drawFinishOverlay() {
 
   ctx.font = "16px system-ui, sans-serif";
   ctx.fillStyle = "#cbd5e1";
-  ctx.fillText(
-    "Press R or click Restart to race again",
-    POOL.width / 2,
-    POOL.height / 2 + 64
-  );
+  const actionHint =
+    currentLevel === 1
+      ? "Press N for Level 2  |  Press R to race again"
+      : "Press R or click Restart to race again";
+  ctx.fillText(actionHint, POOL.width / 2, POOL.height / 2 + 64);
   ctx.restore();
 }
 

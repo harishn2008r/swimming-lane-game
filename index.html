@@ -9,7 +9,13 @@
 <body>
   <div class="game-container">
     <header class="hud">
-      <h1>Level 1: Beginner Sprint</h1>
+      <div class="title-group">
+        <h1 id="level-title">Level 1: Beginner Sprint</h1>
+        <div class="level-select">
+          <button id="lvl1-btn" class="level-btn active" type="button">Level 1</button>
+          <button id="lvl2-btn" class="level-btn" type="button" disabled>🔒 Level 2</button>
+        </div>
+      </div>
       <div class="stats">
         <span>Lane: <strong id="lane-display">3</strong></span>
         <div class="stamina-wrap" aria-label="Stamina">
