@@ -418,6 +418,15 @@ function handleKeyDown(e) {
   }
 }
 
+function getActiveCurrent() {
+  for (const cur of waterCurrents) {
+    if (player.x >= cur.startX && player.x <= cur.endX) {
+      return cur;
+    }
+  }
+  return null;
+}
+
 function triggerSwimStroke(nowMs) {
   if (gameState !== "playing") return;
 
@@ -442,7 +451,13 @@ function triggerSwimStroke(nowMs) {
     costMultiplier = 1.4;
   }
 
-  const strokeCost = player.staminaCostPerStroke * costMultiplier;
+  const activeCurrent = getActiveCurrent();
+  let currentCostFactor = 1.0;
+  if (activeCurrent) {
+    currentCostFactor = activeCurrent.direction < 0 ? 1.2 : 0.75;
+  }
+
+  const strokeCost = player.staminaCostPerStroke * costMultiplier * currentCostFactor;
   player.stamina = Math.max(0, Math.min(player.maxStamina, player.stamina - strokeCost));
   if (player.stamina <= 0) {
     player.exhausted = true;
@@ -552,10 +567,9 @@ function update(dt, timestamp) {
   if (waterFlowActive) {
     player.vx += 110 * dt;
   }
-  for (const cur of waterCurrents) {
-    if (player.x >= cur.startX && player.x <= cur.endX) {
-      player.vx += cur.direction * cur.force * dt;
-    }
+  const activeCurrent = getActiveCurrent();
+  if (activeCurrent) {
+    player.vx += activeCurrent.direction * activeCurrent.force * dt;
   }
   if (keys.left) {
     player.vx = Math.max(-player.maxSpeedX * 0.4, player.vx - 260 * dt);
@@ -568,7 +582,10 @@ function update(dt, timestamp) {
     player.vy -= player.vy * Math.min(1, player.dragY * dt);
   }
 
-  const maxAllowedX = inSpeedZone ? player.maxSpeedX * 1.35 : player.maxSpeedX;
+  let maxAllowedX = inSpeedZone ? player.maxSpeedX * 1.35 : player.maxSpeedX;
+  if (activeCurrent) {
+    maxAllowedX *= activeCurrent.direction > 0 ? 1.15 : 0.85;
+  }
   player.vx = Math.max(-player.maxSpeedX * 0.4, Math.min(maxAllowedX, player.vx));
   player.vy = Math.max(-player.maxSpeedY, Math.min(player.maxSpeedY, player.vy));
 
