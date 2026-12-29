@@ -2,6 +2,8 @@ const canvas = document.getElementById("poolCanvas");
 const ctx = canvas.getContext("2d");
 
 const laneDisplay = document.getElementById("lane-display");
+const staminaFill = document.getElementById("stamina-fill");
+const staminaDisplay = document.getElementById("stamina-display");
 const timerDisplay = document.getElementById("timer-display");
 const statusDisplay = document.getElementById("status-display");
 const restartBtn = document.getElementById("restart-btn");
@@ -46,6 +48,10 @@ function resetGame() {
     dragX: 2.6,
     dragY: 7.0,
     strokeImpulse: 125,
+    stamina: 100,
+    maxStamina: 100,
+    staminaCostPerStroke: 10,
+    staminaRegenRate: 18,
     lastStrokeTime: 0,
     strokePhase: 0,
     idlePhase: 0,
@@ -59,13 +65,26 @@ function resetGame() {
   elapsedTime = 0;
 
   laneDisplay.textContent = String(player.lane + 1);
+  updateStaminaUI();
   timerDisplay.textContent = "0.00s";
   statusDisplay.textContent = "Ready";
   statusDisplay.classList.remove("finished");
 }
 
+function updateStaminaUI() {
+  const pct = Math.max(0, Math.min(100, Math.round(player.stamina)));
+  staminaFill.style.width = `${pct}%`;
+  staminaDisplay.textContent = `${pct}%`;
+
+  if (pct > 50) {
+    staminaFill.style.backgroundColor = "#22c55e";
+  } else if (pct > 25) {
+    staminaFill.style.backgroundColor = "#eab308";
+  } else {
+    staminaFill.style.backgroundColor = "#ef4444";
+  }
+}
 function handleKeyDown(e) {
-  const key = e.key.toLowerCase();
   if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) {
     e.preventDefault();
   }
@@ -102,13 +121,29 @@ function triggerSwimStroke(nowMs) {
     multiplier = 0.45;
   }
 
-  player.vx = Math.min(player.maxSpeedX, player.vx + player.strokeImpulse * multiplier);
+  // Consume stamina; exhausted swimmers get a much weaker stroke and lower top speed
+  let staminaFactor = 1.0;
+  if (player.stamina >= player.staminaCostPerStroke) {
+    player.stamina = Math.max(0, player.stamina - player.staminaCostPerStroke);
+  } else if (player.stamina > 0) {
+    staminaFactor = player.stamina / player.staminaCostPerStroke;
+    player.stamina = 0;
+  } else {
+    staminaFactor = 0.25;
+  }
+
+  const effectiveMaxX = player.stamina > 0 ? player.maxSpeedX : player.maxSpeedX * 0.45;
+  player.vx = Math.min(
+    effectiveMaxX,
+    player.vx + player.strokeImpulse * multiplier * staminaFactor
+  );
   player.strokePhase += 1.2;
   spawnRipple(player.x - 16, player.y + (Math.random() - 0.5) * 10);
+  updateStaminaUI();
 }
 
 function handleKeyUp(e) {
-  const key = e.key.toLowerCase();
+function handleKeyDown(e) {
   if (key === "arrowup" || key === "w") keys.up = false;
   if (key === "arrowdown" || key === "s") keys.down = false;
   if (key === "arrowleft" || key === "a") keys.left = false;
@@ -185,6 +220,16 @@ function update(dt, timestamp) {
   }
 
   player.moving = Math.hypot(player.vx, player.vy) > 15;
+
+  // Restore stamina gradually when resting (not stroking recently)
+  const timeSinceStroke = (timestamp - player.lastStrokeTime) / 1000;
+  if (timeSinceStroke > 0.45 && player.stamina < player.maxStamina) {
+    player.stamina = Math.min(
+      player.maxStamina,
+      player.stamina + player.staminaRegenRate * dt
+    );
+    updateStaminaUI();
+  }
 
   // Animate swimming stroke, flutter kick, or idle float
   const speed = Math.hypot(player.vx, player.vy);

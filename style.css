@@ -50,6 +50,28 @@ body {
   font-size: 0.95rem;
 }
 
+.stamina-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stamina-bar {
+  width: 110px;
+  height: 12px;
+  background: #0b1e2d;
+  border: 1px solid #334155;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.stamina-fill {
+  width: 100%;
+  height: 100%;
+  background: #22c55e;
+  transition: width 0.08s linear, background-color 0.2s ease;
+}
+
 .status {
   padding: 3px 10px;
   border-radius: 999px;
