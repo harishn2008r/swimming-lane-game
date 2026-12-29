@@ -151,6 +151,9 @@ function resetGame() {
     idlePhase: 0,
     kickPhase: 0,
     hitFlash: 0,
+    slowTimer: 0,
+    rhythmStreak: 0,
+    rhythmSurgeTimer: 0,
     moving: false,
   };
 
@@ -301,7 +304,7 @@ function createObstacles(laneIndex, levelId) {
     return [
       { baseX: 200, baseY: centerY, x: 200, y: centerY, radius: 14, kind: "ring", pattern: "vertical", range: laneH * 0.34, speed: 3.6, phase: 0, cooldown: 0 },
       { baseX: 325, baseY: laneTop + laneH * 0.3, x: 325, y: laneTop + laneH * 0.3, radius: 15, kind: "buoy", pattern: "horizontal", range: 55, speed: 3.2, phase: 0.9, cooldown: 0 },
-      { baseX: 455, baseY: centerY, x: 455, y: centerY, radius: 14, kind: "ring", pattern: "orbit", range: 26, speed: 3.5, phase: 1.8, cooldown: 0 },
+      { baseX: 455, baseY: centerY, x: 455, y: centerY, radius: 14, kind: "ring", pattern: "figure8", range: 28, speed: 3.1, phase: 1.8, cooldown: 0 },
       { baseX: 585, baseY: laneTop + laneH * 0.7, x: 585, y: laneTop + laneH * 0.7, radius: 15, kind: "buoy", pattern: "horizontal", range: 55, speed: 3.4, phase: 2.4, cooldown: 0 },
       { baseX: 695, baseY: centerY, x: 695, y: centerY, radius: 14, kind: "ring", pattern: "vertical", range: laneH * 0.34, speed: 3.8, phase: 1.1, cooldown: 0 },
       { baseX: 785, baseY: centerY, x: 785, y: centerY, radius: 15, kind: "buoy", pattern: "orbit", range: 22, speed: 3.7, phase: 2.9, cooldown: 0 },
@@ -446,6 +449,9 @@ function updateObstacles(dt) {
     } else if (obs.pattern === "orbit") {
       obs.x = obs.baseX + Math.cos(obs.phase) * obs.range;
       obs.y = obs.baseY + Math.sin(obs.phase) * obs.range;
+    } else if (obs.pattern === "figure8") {
+      obs.x = obs.baseX + Math.sin(obs.phase) * obs.range;
+      obs.y = obs.baseY + Math.sin(obs.phase * 2) * (obs.range * 0.65);
     }
 
     if (obs.cooldown > 0) {
@@ -475,6 +481,18 @@ function checkObstacleCollisions() {
     if (dist < minDist) {
       obs.cooldown = 0.65;
       player.hitFlash = 0.35;
+      player.slowTimer = 1.2;
+      player.rhythmStreak = 0;
+      player.rhythmSurgeTimer = 0;
+
+      // Separate swimmer cleanly from obstacle to prevent clipping
+      if (dist > 0.001) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        player.x = obs.x + nx * minDist;
+        player.y = obs.y + ny * minDist;
+      }
+
       player.vx = Math.min(player.vx * 0.25, -45);
       player.stamina = Math.max(0, player.stamina - 8);
       scorePenalty += 50;
@@ -483,7 +501,7 @@ function checkObstacleCollisions() {
       floatingWarnings.push({
         x: player.x,
         y: player.y - 22,
-        text: "-50 PTS",
+        text: "-50 PTS (SLOWED)",
         alpha: 1,
       });
       break;
@@ -548,9 +566,23 @@ function triggerSwimStroke(nowMs) {
   if (dtSinceLast >= 0.22 && dtSinceLast <= 0.65) {
     speedMultiplier = 1.35;
     costMultiplier = 0.85;
+    player.rhythmStreak += 1;
+    if (player.rhythmStreak >= 3) {
+      player.rhythmSurgeTimer = 1.5;
+      player.rhythmStreak = 0;
+      floatingWarnings.push({
+        x: player.x,
+        y: player.y - 24,
+        text: "RHYTHM SURGE!",
+        alpha: 1,
+      });
+    }
   } else if (dtSinceLast < 0.14) {
     speedMultiplier = 0.4;
     costMultiplier = 1.4;
+    player.rhythmStreak = 0;
+  } else {
+    player.rhythmStreak = 0;
   }
 
   const activeZone = getActiveEnvZone();
@@ -685,7 +717,21 @@ function update(dt, timestamp) {
     player.vy -= player.vy * Math.min(1, player.dragY * dt);
   }
 
+  // Update temporary speed patterns (slowdown from hit, surge from rhythm)
+  if (player.slowTimer > 0) {
+    player.slowTimer = Math.max(0, player.slowTimer - dt);
+  }
+  if (player.rhythmSurgeTimer > 0) {
+    player.rhythmSurgeTimer = Math.max(0, player.rhythmSurgeTimer - dt);
+  }
+
   let maxAllowedX = inSpeedZone ? player.maxSpeedX * 1.35 : player.maxSpeedX;
+  if (player.rhythmSurgeTimer > 0) {
+    maxAllowedX *= 1.2;
+  }
+  if (player.slowTimer > 0) {
+    maxAllowedX *= 0.65;
+  }
   if (activeZone && activeZone.direction !== 0) {
     maxAllowedX *= activeZone.direction > 0 ? 1.15 : 0.85;
   }
@@ -1070,6 +1116,8 @@ function drawObstacles() {
       ctx.lineTo(obs.baseX + obs.range, obs.baseY);
     } else if (obs.pattern === "orbit") {
       ctx.arc(obs.baseX, obs.baseY, obs.range, 0, Math.PI * 2);
+    } else if (obs.pattern === "figure8") {
+      ctx.ellipse(obs.baseX, obs.baseY, obs.range, obs.range * 0.65, 0, 0, Math.PI * 2);
     }
     ctx.stroke();
     ctx.setLineDash([]);
