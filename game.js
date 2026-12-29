@@ -36,11 +36,17 @@ function resetGame() {
   player = {
     x: POOL.startX - 18,
     y: (startLane + 0.5) * POOL.laneHeight,
+    vx: 0,
+    vy: 0,
     lane: startLane,
-    radius: 16,
-    speedX: 230,
-    speedY: 190,
+    radius: 18,
+    maxSpeedX: 250,
+    maxSpeedY: 190,
+    accel: 950,
+    drag: 6.5,
     strokePhase: 0,
+    idlePhase: 0,
+    kickPhase: 0,
     moving: false,
   };
 
@@ -116,18 +122,35 @@ function update(dt, timestamp) {
     timerDisplay.textContent = `${elapsedTime.toFixed(2)}s`;
   }
 
-  // Normalize diagonal movement
+  // Normalize diagonal input
   if (dx !== 0 && dy !== 0) {
     const inv = 1 / Math.SQRT2;
     dx *= inv;
     dy *= inv;
   }
 
-  player.x += dx * player.speedX * dt;
-  player.y += dy * player.speedY * dt;
+  // Smooth acceleration & water drag
+  if (dx !== 0) {
+    player.vx += dx * player.accel * dt;
+  } else {
+    player.vx -= player.vx * Math.min(1, player.drag * dt);
+  }
+
+  if (dy !== 0) {
+    player.vy += dy * player.accel * dt;
+  } else {
+    player.vy -= player.vy * Math.min(1, player.drag * dt);
+  }
+
+  // Clamp to max speeds
+  player.vx = Math.max(-player.maxSpeedX * 0.7, Math.min(player.maxSpeedX, player.vx));
+  player.vy = Math.max(-player.maxSpeedY, Math.min(player.maxSpeedY, player.vy));
+
+  player.x += player.vx * dt;
+  player.y += player.vy * dt;
 
   // Keep player inside pool bounds
-  const minX = 24;
+  const minX = 28;
   const maxX = POOL.width - 24;
   const minY = 22;
   const maxY = POOL.height - 22;
@@ -145,11 +168,19 @@ function update(dt, timestamp) {
     laneDisplay.textContent = String(player.lane + 1);
   }
 
-  // Animate swimming stroke & water ripples
-  if (player.moving) {
-    player.strokePhase += dt * 12;
-    if (Math.random() < 0.35) {
-      spawnRipple(player.x - 10, player.y + (Math.random() - 0.5) * 14);
+  // Animate swimming stroke, flutter kick, or idle float
+  const speed = Math.hypot(player.vx, player.vy);
+  if (speed > 15) {
+    const speedRatio = Math.min(1.4, speed / player.maxSpeedX);
+    player.strokePhase += dt * (8 + 8 * speedRatio);
+    player.kickPhase += dt * (14 + 10 * speedRatio);
+    if (Math.random() < 0.45 * speedRatio) {
+      spawnRipple(player.x - 18, player.y + (Math.random() - 0.5) * 12);
+    }
+  } else {
+    player.idlePhase += dt * 3.2;
+    if (Math.random() < 0.04) {
+      spawnRipple(player.x, player.y + (Math.random() - 0.5) * 10);
     }
   }
 
@@ -294,33 +325,76 @@ function drawRipples() {
 }
 
 function drawPlayer() {
+  const speed = Math.hypot(player.vx, player.vy);
+  const isSwimming = speed > 15;
+
+  // Idle bobbing vs. swimming body roll
+  const bobY = isSwimming
+    ? Math.sin(player.strokePhase * 2) * 1.5
+    : Math.sin(player.idlePhase) * 2.2;
+  const bodyTilt = isSwimming
+    ? (player.vy / player.maxSpeedY) * 0.18 + Math.sin(player.strokePhase) * 0.05
+    : Math.sin(player.idlePhase * 0.7) * 0.04;
+
   ctx.save();
-  ctx.translate(player.x, player.y);
+  ctx.translate(player.x, player.y + bobY);
+  ctx.rotate(bodyTilt);
 
-  const armSwing = player.moving ? Math.sin(player.strokePhase) * 8 : 0;
+  // Subtle shadow under swimmer
+  ctx.fillStyle = "rgba(12, 74, 110, 0.28)";
+  ctx.beginPath();
+  ctx.ellipse(-2, 4, 22, 11, 0, 0, Math.PI * 2);
+  ctx.fill();
 
-  // Arms
+  // Fluttering legs (back)
+  const kickLeft = isSwimming
+    ? Math.sin(player.kickPhase) * 5
+    : Math.sin(player.idlePhase * 1.2) * 1.5;
+  const kickRight = isSwimming
+    ? Math.sin(player.kickPhase + Math.PI) * 5
+    : Math.sin(player.idlePhase * 1.2 + Math.PI) * 1.5;
+
   ctx.strokeStyle = "#fed7aa";
-  ctx.lineWidth = 5;
+  ctx.lineWidth = 4.5;
   ctx.lineCap = "round";
 
   ctx.beginPath();
-  ctx.moveTo(0, -10);
-  ctx.lineTo(12 + armSwing, -16);
+  ctx.moveTo(-12, -4);
+  ctx.lineTo(-24, -5 + kickLeft);
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.moveTo(0, 10);
-  ctx.lineTo(12 - armSwing, 16);
+  ctx.moveTo(-12, 4);
+  ctx.lineTo(-24, 5 + kickRight);
   ctx.stroke();
 
-  // Body
+  // Back arm (alternating freestyle stroke or gentle idle tread)
+  const backArmAngle = isSwimming
+    ? Math.sin(player.strokePhase + Math.PI) * 1.1
+    : Math.sin(player.idlePhase) * 0.25;
+  drawArm(-2, -9, backArmAngle, -1);
+
+  // Torso (orange swimsuit)
   ctx.fillStyle = "#f97316";
   ctx.beginPath();
-  ctx.ellipse(0, 0, 16, 10, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, 16, 9.5, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Swim cap / head
+  // Swimsuit stripe accent for visual consistency
+  ctx.strokeStyle = "#fdba74";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-8, -7);
+  ctx.lineTo(-8, 7);
+  ctx.stroke();
+
+  // Front arm
+  const frontArmAngle = isSwimming
+    ? Math.sin(player.strokePhase) * 1.1
+    : -Math.sin(player.idlePhase) * 0.25;
+  drawArm(-2, 9, frontArmAngle, 1);
+
+  // Head / yellow swim cap
   ctx.fillStyle = "#fde047";
   ctx.beginPath();
   ctx.arc(13, 0, 7, 0, Math.PI * 2);
@@ -328,7 +402,29 @@ function drawPlayer() {
 
   // Goggles
   ctx.fillStyle = "#0f172a";
-  ctx.fillRect(16, -4, 3, 8);
+  ctx.fillRect(16, -4, 3.5, 8);
+
+  ctx.restore();
+}
+
+function drawArm(originX, originY, angle, side) {
+  ctx.save();
+  ctx.translate(originX, originY);
+  ctx.rotate(angle * side);
+
+  ctx.strokeStyle = "#fed7aa";
+  ctx.lineWidth = 4.5;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(13, side * 5);
+  ctx.stroke();
+
+  // Hand
+  ctx.fillStyle = "#fed7aa";
+  ctx.beginPath();
+  ctx.arc(14, side * 5.5, 2.5, 0, Math.PI * 2);
+  ctx.fill();
 
   ctx.restore();
 }
