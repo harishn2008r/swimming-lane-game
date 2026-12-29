@@ -43,27 +43,30 @@ const LEVELS = {
     countdownDuration: 3,
     maxStamina: 100,
     staminaCostPerStroke: 13,
-    staminaRegenRate: 14,
+    staminaRegenRate: 8,
+    maxSpeedX: 280,
   },
   2: {
     id: 2,
     name: "Level 2: Pro Current Challenge",
-    targetTime: 12.0,
-    timeLimit: 14.0, // Must finish before 14.0s or lose
+    targetTime: 12.5,
+    timeLimit: 15.0, // Strict 15.0s limit
     countdownDuration: 3,
-    maxStamina: 85,
-    staminaCostPerStroke: 14,
-    staminaRegenRate: 11,
+    maxStamina: 80,
+    staminaCostPerStroke: 15,
+    staminaRegenRate: 5,
+    maxSpeedX: 250,
   },
   3: {
     id: 3,
     name: "Level 3: Championship Rapid",
-    targetTime: 11.0,
-    timeLimit: 13.0, // Tight championship time limit
+    targetTime: 11.5,
+    timeLimit: 13.5, // Strict 13.5s limit
     countdownDuration: 3,
-    maxStamina: 80,
-    staminaCostPerStroke: 15,
-    staminaRegenRate: 10,
+    maxStamina: 75,
+    staminaCostPerStroke: 16,
+    staminaRegenRate: 4,
+    maxSpeedX: 240,
   },
 };
 
@@ -134,7 +137,7 @@ function resetGame() {
     vy: 0,
     lane: startLane,
     radius: 18,
-    maxSpeedX: 300,
+    maxSpeedX: cfg.maxSpeedX,
     maxSpeedY: 160,
     accelY: 850,
     dragX: 2.6,
@@ -254,7 +257,9 @@ function generateRandomizedZones(levelId) {
 
   return types.map((type, idx) => {
     const slotStart = poolStart + idx * slotWidth;
-    const width = 95 + Math.floor(Math.random() * 45);
+    const width = type === "recovery" && levelId === 3
+      ? 72
+      : 90 + Math.floor(Math.random() * 40);
     const maxOffset = Math.max(0, slotWidth - width - 16);
     const startX = Math.round(slotStart + 8 + Math.random() * maxOffset);
     const endX = startX + width;
@@ -758,9 +763,9 @@ function update(dt, timestamp) {
 
   player.moving = Math.hypot(player.vx, player.vy) > 15;
 
-  // Restore stamina gradually when resting (faster inside a Recovery Zone)
+  // Restore stamina gradually when resting (limited outside Recovery Zones)
   const isRecovery = activeZone && activeZone.type === "recovery";
-  const restDelay = isRecovery ? 0.25 : 0.6;
+  const restDelay = isRecovery ? 0.25 : 1.0;
   const regenMultiplier = isRecovery ? activeZone.regenMultiplier : 1.0;
 
   const timeSinceStroke = (timestamp - player.lastStrokeTime) / 1000;
