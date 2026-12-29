@@ -34,6 +34,7 @@ const LEVEL_1 = {
 
 let player;
 let ripples = [];
+let obstacles = [];
 let gameState = "countdown"; // "countdown" | "playing" | "finished"
 let countdownRemaining = LEVEL_1.countdownDuration;
 let startTime = 0;
@@ -65,10 +66,12 @@ function resetGame() {
     strokePhase: 0,
     idlePhase: 0,
     kickPhase: 0,
+    hitFlash: 0,
     moving: false,
   };
 
   ripples = [];
+  obstacles = createObstacles(startLane);
   gameState = "countdown";
   countdownRemaining = LEVEL_1.countdownDuration;
   startTime = 0;
@@ -81,6 +84,58 @@ function resetGame() {
   timerDisplay.textContent = "0.00s";
   statusDisplay.textContent = "Get Ready";
   statusDisplay.classList.remove("finished");
+}
+
+function createObstacles(laneIndex) {
+  const laneTop = laneIndex * POOL.laneHeight;
+  const laneH = POOL.laneHeight;
+  const placements = [
+    { x: 250, offsetY: 0.3, radius: 14, kind: "ring" },
+    { x: 430, offsetY: 0.72, radius: 15, kind: "buoy" },
+    { x: 610, offsetY: 0.32, radius: 14, kind: "ring" },
+    { x: 745, offsetY: 0.68, radius: 15, kind: "buoy" },
+  ];
+
+  return placements.map((p, idx) => ({
+    x: p.x,
+    baseY: laneTop + laneH * p.offsetY,
+    y: laneTop + laneH * p.offsetY,
+    radius: p.radius,
+    kind: p.kind,
+    bobPhase: idx * 1.4,
+    cooldown: 0,
+  }));
+}
+
+function updateObstacles(dt) {
+  for (const obs of obstacles) {
+    obs.bobPhase += dt * 2.5;
+    obs.y = obs.baseY + Math.sin(obs.bobPhase) * 3;
+    if (obs.cooldown > 0) {
+      obs.cooldown = Math.max(0, obs.cooldown - dt);
+    }
+  }
+}
+
+function checkObstacleCollisions() {
+  for (const obs of obstacles) {
+    if (obs.cooldown > 0) continue;
+
+    const dx = player.x - obs.x;
+    const dy = player.y - obs.y;
+    const dist = Math.hypot(dx, dy);
+    const minDist = player.radius + obs.radius - 3;
+
+    if (dist < minDist) {
+      obs.cooldown = 0.65;
+      player.hitFlash = 0.3;
+      player.vx = -55;
+      player.stamina = Math.max(0, player.stamina - 8);
+      updateStaminaUI();
+      spawnRipple(obs.x, obs.y);
+      break;
+    }
+  }
 }
 
 function updateStaminaUI() {
@@ -272,6 +327,8 @@ function update(dt, timestamp) {
   }
 
   updateRipples(dt);
+  updateObstacles(dt);
+  checkObstacleCollisions();
 
   // Check finish line
   if (player.x + player.radius >= POOL.finishX) {
@@ -414,7 +471,57 @@ function drawRipples() {
   ctx.restore();
 }
 
+function drawObstacles() {
+  for (const obs of obstacles) {
+    ctx.save();
+    ctx.translate(obs.x, obs.y);
+
+    // Water shadow
+    ctx.fillStyle = "rgba(12, 74, 110, 0.3)";
+    ctx.beginPath();
+    ctx.arc(0, 3, obs.radius + 1, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (obs.kind === "ring") {
+      // Inflatable swim ring
+      ctx.strokeStyle = "#f43f5e";
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(0, 0, obs.radius - 3, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.arc(0, 0, obs.radius - 3, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else {
+      // Floating buoy
+      ctx.fillStyle = "#facc15";
+      ctx.beginPath();
+      ctx.arc(0, 0, obs.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "#b45309";
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      ctx.fillStyle = "#ef4444";
+      ctx.beginPath();
+      ctx.arc(0, 0, obs.radius * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+}
+
 function drawPlayer() {
+  if (player.hitFlash > 0) {
+    player.hitFlash = Math.max(0, player.hitFlash - 0.016);
+  }
   const speed = Math.hypot(player.vx, player.vy);
   const isSwimming = speed > 15;
 
@@ -464,8 +571,8 @@ function drawPlayer() {
     : Math.sin(player.idlePhase) * 0.25;
   drawArm(-2, -9, backArmAngle, -1);
 
-  // Torso (orange swimsuit)
-  ctx.fillStyle = "#f97316";
+  // Torso (orange swimsuit, flashes red briefly on obstacle hit)
+  ctx.fillStyle = player.hitFlash > 0 ? "#ef4444" : "#f97316";
   ctx.beginPath();
   ctx.ellipse(0, 0, 16, 9.5, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -592,6 +699,7 @@ function loop(timestamp) {
   drawLanes();
   drawStartAndFinish();
   drawRipples();
+  drawObstacles();
   drawPlayer();
   drawCountdownOverlay();
   drawFinishOverlay();
