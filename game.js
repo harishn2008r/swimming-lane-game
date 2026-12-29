@@ -39,10 +39,12 @@ const LEVEL_1 = {
 let player;
 let ripples = [];
 let obstacles = [];
+let floatingWarnings = [];
 let gameState = "countdown"; // "countdown" | "playing" | "finished"
 let countdownRemaining = LEVEL_1.countdownDuration;
 let startTime = 0;
 let elapsedTime = 0;
+let scorePenalty = 0;
 let finalScore = 0;
 let finalStars = 0;
 let lastTimestamp = 0;
@@ -86,9 +88,11 @@ function resetGame() {
   };
 
   ripples = [];
+  floatingWarnings = [];
   obstacles = createObstacles(startLane);
   waterFlowActive = false;
   speedZoneTimer = 0;
+  scorePenalty = 0;
   updateSwitchUI();
   gameState = "countdown";
   countdownRemaining = LEVEL_1.countdownDuration;
@@ -130,30 +134,89 @@ function activateSpeedZone() {
 function createObstacles(laneIndex) {
   const laneTop = laneIndex * POOL.laneHeight;
   const laneH = POOL.laneHeight;
-  const placements = [
-    { x: 250, offsetY: 0.3, radius: 14, kind: "ring" },
-    { x: 430, offsetY: 0.72, radius: 15, kind: "buoy" },
-    { x: 610, offsetY: 0.32, radius: 14, kind: "ring" },
-    { x: 745, offsetY: 0.68, radius: 15, kind: "buoy" },
-  ];
+  const centerY = laneTop + laneH * 0.5;
 
-  return placements.map((p, idx) => ({
-    x: p.x,
-    baseY: laneTop + laneH * p.offsetY,
-    y: laneTop + laneH * p.offsetY,
-    radius: p.radius,
-    kind: p.kind,
-    bobPhase: idx * 1.4,
-    cooldown: 0,
-  }));
+  return [
+    {
+      baseX: 250,
+      baseY: centerY,
+      x: 250,
+      y: centerY,
+      radius: 14,
+      kind: "ring",
+      pattern: "vertical",
+      range: laneH * 0.3,
+      speed: 2.2,
+      phase: 0,
+      cooldown: 0,
+    },
+    {
+      baseX: 430,
+      baseY: laneTop + laneH * 0.32,
+      x: 430,
+      y: laneTop + laneH * 0.32,
+      radius: 15,
+      kind: "buoy",
+      pattern: "horizontal",
+      range: 55,
+      speed: 2.0,
+      phase: 1.2,
+      cooldown: 0,
+    },
+    {
+      baseX: 600,
+      baseY: centerY,
+      x: 600,
+      y: centerY,
+      radius: 14,
+      kind: "ring",
+      pattern: "orbit",
+      range: 24,
+      speed: 2.4,
+      phase: 2.1,
+      cooldown: 0,
+    },
+    {
+      baseX: 745,
+      baseY: centerY,
+      x: 745,
+      y: centerY,
+      radius: 15,
+      kind: "buoy",
+      pattern: "vertical",
+      range: laneH * 0.3,
+      speed: 2.8,
+      phase: 3.1,
+      cooldown: 0,
+    },
+  ];
 }
 
 function updateObstacles(dt) {
   for (const obs of obstacles) {
-    obs.bobPhase += dt * 2.5;
-    obs.y = obs.baseY + Math.sin(obs.bobPhase) * 3;
+    obs.phase += dt * obs.speed;
+    if (obs.pattern === "vertical") {
+      obs.x = obs.baseX;
+      obs.y = obs.baseY + Math.sin(obs.phase) * obs.range;
+    } else if (obs.pattern === "horizontal") {
+      obs.x = obs.baseX + Math.sin(obs.phase) * obs.range;
+      obs.y = obs.baseY;
+    } else if (obs.pattern === "orbit") {
+      obs.x = obs.baseX + Math.cos(obs.phase) * obs.range;
+      obs.y = obs.baseY + Math.sin(obs.phase) * obs.range;
+    }
+
     if (obs.cooldown > 0) {
       obs.cooldown = Math.max(0, obs.cooldown - dt);
+    }
+  }
+
+  for (let i = floatingWarnings.length - 1; i >= 0; i--) {
+    const w = floatingWarnings[i];
+    w.y -= 28 * dt;
+    w.alpha -= 1.1 * dt;
+    if (w.alpha <= 0) {
+      floatingWarnings.splice(i, 1);
     }
   }
 }
@@ -169,11 +232,18 @@ function checkObstacleCollisions() {
 
     if (dist < minDist) {
       obs.cooldown = 0.65;
-      player.hitFlash = 0.3;
-      player.vx = -55;
+      player.hitFlash = 0.35;
+      player.vx = Math.min(player.vx * 0.25, -45);
       player.stamina = Math.max(0, player.stamina - 8);
+      scorePenalty += 50;
       updateStaminaUI();
       spawnRipple(obs.x, obs.y);
+      floatingWarnings.push({
+        x: player.x,
+        y: player.y - 22,
+        text: "-50 PTS",
+        alpha: 1,
+      });
       break;
     }
   }
@@ -276,7 +346,7 @@ function spawnRipple(x, y) {
 function calculateScore(timeSec, staminaPct) {
   const timeBonus = Math.max(0, Math.round((LEVEL_1.targetTime - timeSec) * 100));
   const staminaBonus = Math.round(staminaPct * 3);
-  const score = 500 + timeBonus + staminaBonus;
+  const score = Math.max(0, 500 + timeBonus + staminaBonus - scorePenalty);
 
   let stars = 1;
   if (timeSec <= LEVEL_1.targetTime) stars = 2;
@@ -586,8 +656,35 @@ function drawRipples() {
 
 function drawObstacles() {
   for (const obs of obstacles) {
+    // Visual movement path & warning indicator
+    ctx.save();
+    ctx.strokeStyle = "rgba(239, 68, 68, 0.4)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    if (obs.pattern === "vertical") {
+      ctx.moveTo(obs.baseX, obs.baseY - obs.range);
+      ctx.lineTo(obs.baseX, obs.baseY + obs.range);
+    } else if (obs.pattern === "horizontal") {
+      ctx.moveTo(obs.baseX - obs.range, obs.baseY);
+      ctx.lineTo(obs.baseX + obs.range, obs.baseY);
+    } else if (obs.pattern === "orbit") {
+      ctx.arc(obs.baseX, obs.baseY, obs.range, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
     ctx.save();
     ctx.translate(obs.x, obs.y);
+
+    // Pulsing warning ring
+    const pulse = 0.5 + 0.5 * Math.sin(obs.phase * 2);
+    ctx.strokeStyle = `rgba(239, 68, 68, ${0.25 + pulse * 0.4})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, obs.radius + 4 + pulse * 2, 0, Math.PI * 2);
+    ctx.stroke();
 
     // Water shadow
     ctx.fillStyle = "rgba(12, 74, 110, 0.3)";
@@ -739,6 +836,20 @@ function drawArm(originX, originY, angle, side) {
   ctx.restore();
 }
 
+function drawFloatingWarnings() {
+  ctx.save();
+  ctx.font = "bold 15px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  for (const w of floatingWarnings) {
+    ctx.fillStyle = `rgba(254, 202, 202, ${w.alpha})`;
+    ctx.strokeStyle = `rgba(153, 27, 27, ${w.alpha})`;
+    ctx.lineWidth = 3;
+    ctx.strokeText(w.text, w.x, w.y);
+    ctx.fillText(w.text, w.x, w.y);
+  }
+  ctx.restore();
+}
+
 function drawCountdownOverlay() {
   if (gameState !== "countdown") return;
 
@@ -815,6 +926,7 @@ function loop(timestamp) {
   drawRipples();
   drawObstacles();
   drawPlayer();
+  drawFloatingWarnings();
   drawCountdownOverlay();
   drawFinishOverlay();
 
