@@ -74,6 +74,7 @@ let player;
 let ripples = [];
 let obstacles = [];
 let envZones = [];
+let bgObjects = [];
 let floatingWarnings = [];
 let gameState = "countdown"; // "countdown" | "playing" | "finished" | "lost"
 let countdownRemaining = LEVELS[1].countdownDuration;
@@ -157,6 +158,7 @@ function resetGame() {
   floatingWarnings = [];
   obstacles = createObstacles(startLane, currentLevel);
   envZones = generateRandomizedZones(currentLevel);
+  bgObjects = createBackgroundObjects();
   waterFlowActive = false;
   speedZoneTimer = 0;
   scorePenalty = 0;
@@ -197,6 +199,34 @@ function toggleWaterFlow() {
 function activateSpeedZone() {
   speedZoneTimer = SPEED_ZONE.duration;
   updateSwitchUI();
+}
+
+function createBackgroundObjects() {
+  const objs = [];
+  const otherLanes = [0, 1, 3, 4];
+  for (const lane of otherLanes) {
+    const y = (lane + 0.5) * POOL.laneHeight;
+    objs.push({
+      x: 120 + Math.random() * 600,
+      y,
+      baseY: y,
+      speedX: (Math.random() < 0.5 ? 1 : -1) * (18 + Math.random() * 22),
+      radius: 8 + Math.random() * 4,
+      phase: Math.random() * Math.PI * 2,
+      color: lane % 2 === 0 ? "#38bdf8" : "#f472b6",
+    });
+  }
+  return objs;
+}
+
+function updateBackgroundObjects(dt) {
+  for (const obj of bgObjects) {
+    obj.x += obj.speedX * dt;
+    obj.phase += dt * 2.5;
+    obj.y = obj.baseY + Math.sin(obj.phase) * 4;
+    if (obj.x < 40) obj.x = POOL.width - 40;
+    if (obj.x > POOL.width - 40) obj.x = 40;
+  }
 }
 
 function generateRandomizedZones(levelId) {
@@ -717,6 +747,7 @@ function update(dt, timestamp) {
 
   updateRipples(dt);
   updateObstacles(dt);
+  updateBackgroundObjects(dt);
   checkObstacleCollisions();
 
   // Check finish line
@@ -770,6 +801,17 @@ function drawWaterBackground(timeSec) {
       else ctx.lineTo(x, y + wave);
     }
     ctx.stroke();
+  }
+
+  // Changing ambient water surge caustics
+  const surgeAlpha = 0.04 + 0.04 * Math.sin(timeSec * 1.4);
+  ctx.fillStyle = `rgba(224, 242, 254, ${surgeAlpha})`;
+  for (let i = 0; i < 6; i++) {
+    const cx = ((i * 170 + timeSec * (isRapid ? 45 : 22)) % (POOL.width + 80)) - 40;
+    const cy = 45 + (i % 5) * POOL.laneHeight;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 38, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.restore();
 }
@@ -889,12 +931,38 @@ function drawLanes() {
     const centerY = (i + 0.5) * laneH;
     ctx.fillText(String(i + 1), 26, centerY);
 
-    // Center lane guide line (pool bottom tile line)
+    // Center lane guide line (pool bottom tile line) with T-marks at ends
     ctx.strokeStyle = "rgba(12, 74, 110, 0.35)";
     ctx.lineWidth = 6;
     ctx.beginPath();
     ctx.moveTo(POOL.startX + 15, centerY);
     ctx.lineTo(POOL.finishX - 15, centerY);
+    ctx.stroke();
+
+    // T-shaped approach marks
+    ctx.beginPath();
+    ctx.moveTo(POOL.startX + 28, centerY - 12);
+    ctx.lineTo(POOL.startX + 28, centerY + 12);
+    ctx.moveTo(POOL.finishX - 28, centerY - 12);
+    ctx.lineTo(POOL.finishX - 28, centerY + 12);
+    ctx.stroke();
+  }
+
+  // Distance markers along the pool
+  ctx.font = "bold 11px system-ui, sans-serif";
+  ctx.fillStyle = "rgba(255, 255, 255, 0.4)";
+  const markers = [
+    { x: 240, label: "15m" },
+    { x: 450, label: "25m" },
+    { x: 660, label: "40m" },
+  ];
+  for (const m of markers) {
+    ctx.fillText(m.label, m.x, 14);
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(m.x, 22);
+    ctx.lineTo(m.x, POOL.height);
     ctx.stroke();
   }
 
@@ -920,6 +988,22 @@ function drawLanes() {
   }
   ctx.setLineDash([]);
   ctx.restore();
+}
+
+function drawBackgroundObjects() {
+  for (const obj of bgObjects) {
+    ctx.save();
+    ctx.translate(obj.x, obj.y);
+    ctx.fillStyle = obj.color;
+    ctx.globalAlpha = 0.65;
+    ctx.beginPath();
+    ctx.arc(0, 0, obj.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 function drawStartAndFinish() {
@@ -1290,6 +1374,7 @@ function loop(timestamp) {
   drawConditionOverlays(timestamp / 1000);
   drawStartAndFinish();
   drawRipples();
+  drawBackgroundObjects();
   drawObstacles();
   drawPlayer();
   drawFloatingWarnings();
