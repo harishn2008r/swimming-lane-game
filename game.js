@@ -26,11 +26,20 @@ const keys = {
   right: false,
 };
 
+const LEVEL_1 = {
+  name: "Level 1: Beginner Sprint",
+  targetTime: 15.0,
+  countdownDuration: 3, // seconds: 3, 2, 1, GO!
+};
+
 let player;
 let ripples = [];
-let gameState = "ready"; // "ready" | "playing" | "finished"
+let gameState = "countdown"; // "countdown" | "playing" | "finished"
+let countdownRemaining = LEVEL_1.countdownDuration;
 let startTime = 0;
 let elapsedTime = 0;
+let finalScore = 0;
+let finalStars = 0;
 let lastTimestamp = 0;
 
 function resetGame() {
@@ -60,14 +69,17 @@ function resetGame() {
   };
 
   ripples = [];
-  gameState = "ready";
+  gameState = "countdown";
+  countdownRemaining = LEVEL_1.countdownDuration;
   startTime = 0;
   elapsedTime = 0;
+  finalScore = 0;
+  finalStars = 0;
 
   laneDisplay.textContent = String(player.lane + 1);
   updateStaminaUI();
   timerDisplay.textContent = "0.00s";
-  statusDisplay.textContent = "Ready";
+  statusDisplay.textContent = "Get Ready";
   statusDisplay.classList.remove("finished");
 }
 
@@ -102,13 +114,7 @@ function handleKeyDown(e) {
 }
 
 function triggerSwimStroke(nowMs) {
-  if (gameState === "finished") return;
-
-  if (gameState === "ready") {
-    gameState = "playing";
-    startTime = nowMs;
-    statusDisplay.textContent = "Swimming";
-  }
+  if (gameState !== "playing") return;
 
   const dtSinceLast = (nowMs - player.lastStrokeTime) / 1000;
   player.lastStrokeTime = nowMs;
@@ -163,7 +169,31 @@ function spawnRipple(x, y) {
   });
 }
 
+function calculateScore(timeSec, staminaPct) {
+  const timeBonus = Math.max(0, Math.round((LEVEL_1.targetTime - timeSec) * 100));
+  const staminaBonus = Math.round(staminaPct * 3);
+  const score = 500 + timeBonus + staminaBonus;
+
+  let stars = 1;
+  if (timeSec <= LEVEL_1.targetTime) stars = 2;
+  if (timeSec <= LEVEL_1.targetTime * 0.75) stars = 3;
+
+  return { score, stars };
+}
+
 function update(dt, timestamp) {
+  if (gameState === "countdown") {
+    countdownRemaining -= dt;
+    if (countdownRemaining <= 0) {
+      gameState = "playing";
+      startTime = timestamp;
+      statusDisplay.textContent = "Swimming";
+    }
+    player.idlePhase += dt * 3.2;
+    updateRipples(dt);
+    return;
+  }
+
   if (gameState === "finished") {
     updateRipples(dt);
     return;
@@ -173,12 +203,6 @@ function update(dt, timestamp) {
 
   if (keys.down) dy += 1;
   if (keys.up) dy -= 1;
-
-  if (dy !== 0 && gameState === "ready") {
-    gameState = "playing";
-    startTime = timestamp;
-    statusDisplay.textContent = "Swimming";
-  }
 
   if (gameState === "playing") {
     elapsedTime = (timestamp - startTime) / 1000;
@@ -252,6 +276,9 @@ function update(dt, timestamp) {
   // Check finish line
   if (player.x + player.radius >= POOL.finishX) {
     gameState = "finished";
+    const result = calculateScore(elapsedTime, player.stamina);
+    finalScore = result.score;
+    finalStars = result.stars;
     statusDisplay.textContent = "Finished!";
     statusDisplay.classList.add("finished");
   }
@@ -492,24 +519,64 @@ function drawArm(originX, originY, angle, side) {
   ctx.restore();
 }
 
+function drawCountdownOverlay() {
+  if (gameState !== "countdown") return;
+
+  const countNum = Math.ceil(countdownRemaining);
+  const label = countNum > 0 ? String(countNum) : "GO!";
+
+  ctx.save();
+  ctx.fillStyle = "rgba(15, 23, 42, 0.35)";
+  ctx.fillRect(0, 0, POOL.width, POOL.height);
+
+  ctx.fillStyle = "#fde047";
+  ctx.font = "bold 72px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, POOL.width / 2, POOL.height / 2 - 10);
+
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = "600 18px system-ui, sans-serif";
+  ctx.fillText(
+    `${LEVEL_1.name} — Target: ${LEVEL_1.targetTime.toFixed(0)}s`,
+    POOL.width / 2,
+    POOL.height / 2 + 48
+  );
+  ctx.restore();
+}
+
 function drawFinishOverlay() {
   if (gameState !== "finished") return;
 
+  const starText = "★".repeat(finalStars) + "☆".repeat(3 - finalStars);
+
   ctx.save();
-  ctx.fillStyle = "rgba(15, 23, 42, 0.55)";
+  ctx.fillStyle = "rgba(15, 23, 42, 0.65)";
   ctx.fillRect(0, 0, POOL.width, POOL.height);
 
   ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 36px system-ui, sans-serif";
+  ctx.font = "bold 38px system-ui, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText("Finish!", POOL.width / 2, POOL.height / 2 - 16);
+  ctx.fillText("Level 1 Complete!", POOL.width / 2, POOL.height / 2 - 58);
+
+  ctx.fillStyle = "#fde047";
+  ctx.font = "32px system-ui, sans-serif";
+  ctx.fillText(starText, POOL.width / 2, POOL.height / 2 - 14);
 
   ctx.font = "20px system-ui, sans-serif";
   ctx.fillStyle = "#bae6fd";
   ctx.fillText(
-    `Time: ${elapsedTime.toFixed(2)}s — Press R to swim again`,
+    `Race Time: ${elapsedTime.toFixed(2)}s   |   Score: ${finalScore}`,
     POOL.width / 2,
-    POOL.height / 2 + 22
+    POOL.height / 2 + 28
+  );
+
+  ctx.font = "16px system-ui, sans-serif";
+  ctx.fillStyle = "#cbd5e1";
+  ctx.fillText(
+    "Press R or click Restart to race again",
+    POOL.width / 2,
+    POOL.height / 2 + 64
   );
   ctx.restore();
 }
@@ -526,6 +593,7 @@ function loop(timestamp) {
   drawStartAndFinish();
   drawRipples();
   drawPlayer();
+  drawCountdownOverlay();
   drawFinishOverlay();
 
   requestAnimationFrame(loop);
