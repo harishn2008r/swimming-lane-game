@@ -22,7 +22,15 @@
         <span>Time: <strong id="timer-display">0.00s</strong></span>
         <span id="status-display" class="status">Ready</span>
       </div>
-      <button id="restart-btn" type="button">Restart (R)</button>
+      <div class="hud-actions">
+        <button id="flow-switch-btn" class="switch-btn" type="button" title="Toggle Water Flow (F)">
+          Flow: <strong id="flow-status">Calm</strong> (F)
+        </button>
+        <button id="zone-switch-btn" class="switch-btn" type="button" title="Activate Speed Zone (Z)">
+          Speed Zone: <strong id="zone-status">Off</strong> (Z)
+        </button>
+        <button id="restart-btn" type="button">Restart (R)</button>
+      </div>
     </header>
 
     <canvas id="poolCanvas" width="900" height="500"></canvas>

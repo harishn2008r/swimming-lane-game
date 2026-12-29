@@ -6,6 +6,10 @@ const staminaFill = document.getElementById("stamina-fill");
 const staminaDisplay = document.getElementById("stamina-display");
 const timerDisplay = document.getElementById("timer-display");
 const statusDisplay = document.getElementById("status-display");
+const flowSwitchBtn = document.getElementById("flow-switch-btn");
+const flowStatus = document.getElementById("flow-status");
+const zoneSwitchBtn = document.getElementById("zone-switch-btn");
+const zoneStatus = document.getElementById("zone-status");
 const restartBtn = document.getElementById("restart-btn");
 
 const POOL = {
@@ -43,6 +47,15 @@ let finalScore = 0;
 let finalStars = 0;
 let lastTimestamp = 0;
 
+// Interactive swimming condition switches
+let waterFlowActive = false;
+let speedZoneTimer = 0;
+const SPEED_ZONE = {
+  startX: 340,
+  endX: 560,
+  duration: 5.0,
+};
+
 function resetGame() {
   const startLane = 2; // 0-indexed (Lane 3)
   player = {
@@ -72,6 +85,9 @@ function resetGame() {
 
   ripples = [];
   obstacles = createObstacles(startLane);
+  waterFlowActive = false;
+  speedZoneTimer = 0;
+  updateSwitchUI();
   gameState = "countdown";
   countdownRemaining = LEVEL_1.countdownDuration;
   startTime = 0;
@@ -84,6 +100,29 @@ function resetGame() {
   timerDisplay.textContent = "0.00s";
   statusDisplay.textContent = "Get Ready";
   statusDisplay.classList.remove("finished");
+}
+
+function updateSwitchUI() {
+  flowStatus.textContent = waterFlowActive ? "Tailwind" : "Calm";
+  flowSwitchBtn.classList.toggle("active", waterFlowActive);
+
+  if (speedZoneTimer > 0) {
+    zoneStatus.textContent = `${speedZoneTimer.toFixed(1)}s`;
+    zoneSwitchBtn.classList.add("active");
+  } else {
+    zoneStatus.textContent = "Off";
+    zoneSwitchBtn.classList.remove("active");
+  }
+}
+
+function toggleWaterFlow() {
+  waterFlowActive = !waterFlowActive;
+  updateSwitchUI();
+}
+
+function activateSpeedZone() {
+  speedZoneTimer = SPEED_ZONE.duration;
+  updateSwitchUI();
 }
 
 function createObstacles(laneIndex) {
@@ -161,6 +200,8 @@ function handleKeyDown(e) {
   if (key === "arrowleft" || key === "a") keys.left = true;
   if (key === "arrowright" || key === "d") keys.right = true;
   if (key === "r") resetGame();
+  if (!e.repeat && key === "f") toggleWaterFlow();
+  if (!e.repeat && key === "z") activateSpeedZone();
 
   // Timed key press for swimming strokes (ignore held key auto-repeat)
   if (!e.repeat && (key === " " || key === "arrowright" || key === "d")) {
@@ -213,6 +254,8 @@ function handleKeyDown(e) {
 
 window.addEventListener("keydown", handleKeyDown);
 window.addEventListener("keyup", handleKeyUp);
+flowSwitchBtn.addEventListener("click", toggleWaterFlow);
+zoneSwitchBtn.addEventListener("click", activateSpeedZone);
 restartBtn.addEventListener("click", resetGame);
 
 function spawnRipple(x, y) {
@@ -264,8 +307,23 @@ function update(dt, timestamp) {
     timerDisplay.textContent = `${elapsedTime.toFixed(2)}s`;
   }
 
+  // Update temporary speed control zone timer
+  if (speedZoneTimer > 0) {
+    speedZoneTimer = Math.max(0, speedZoneTimer - dt);
+    updateSwitchUI();
+  }
+
+  const inSpeedZone =
+    speedZoneTimer > 0 &&
+    player.x >= SPEED_ZONE.startX &&
+    player.x <= SPEED_ZONE.endX;
+
   // Smooth water drag on horizontal velocity (driven by timed key presses)
-  player.vx -= player.vx * Math.min(1, player.dragX * dt);
+  const effectiveDragX = inSpeedZone ? player.dragX * 0.55 : player.dragX;
+  player.vx -= player.vx * Math.min(1, effectiveDragX * dt);
+  if (waterFlowActive) {
+    player.vx += 110 * dt;
+  }
   if (keys.left) {
     player.vx = Math.max(-player.maxSpeedX * 0.4, player.vx - 260 * dt);
   }
@@ -277,7 +335,8 @@ function update(dt, timestamp) {
     player.vy -= player.vy * Math.min(1, player.dragY * dt);
   }
 
-  player.vx = Math.max(-player.maxSpeedX * 0.4, Math.min(player.maxSpeedX, player.vx));
+  const maxAllowedX = inSpeedZone ? player.maxSpeedX * 1.35 : player.maxSpeedX;
+  player.vx = Math.max(-player.maxSpeedX * 0.4, Math.min(maxAllowedX, player.vx));
   player.vy = Math.max(-player.maxSpeedY, Math.min(player.maxSpeedY, player.vy));
 
   player.x += player.vx * dt;
@@ -374,6 +433,51 @@ function drawWaterBackground(timeSec) {
     ctx.stroke();
   }
   ctx.restore();
+}
+
+function drawConditionOverlays(timeSec) {
+  // Water flow current indicators
+  if (waterFlowActive) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(186, 230, 253, 0.45)";
+    ctx.lineWidth = 2.5;
+    const shift = (timeSec * 90) % 60;
+    for (let y = 35; y < POOL.height; y += POOL.laneHeight) {
+      for (let x = 90 + shift; x < POOL.finishX - 30; x += 60) {
+        ctx.beginPath();
+        ctx.moveTo(x - 6, y - 5);
+        ctx.lineTo(x + 2, y);
+        ctx.lineTo(x - 6, y + 5);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  // Temporary speed control zone highlight
+  if (speedZoneTimer > 0) {
+    const laneTop = player.lane * POOL.laneHeight;
+    const zoneWidth = SPEED_ZONE.endX - SPEED_ZONE.startX;
+    ctx.save();
+    ctx.fillStyle = "rgba(45, 212, 191, 0.24)";
+    ctx.fillRect(SPEED_ZONE.startX, laneTop + 3, zoneWidth, POOL.laneHeight - 6);
+
+    ctx.strokeStyle = "#2dd4bf";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(SPEED_ZONE.startX, laneTop + 3, zoneWidth, POOL.laneHeight - 6);
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = "#ccfbf1";
+    ctx.font = "bold 12px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(
+      `SPEED ZONE (${speedZoneTimer.toFixed(1)}s)`,
+      SPEED_ZONE.startX + zoneWidth / 2,
+      laneTop + 16
+    );
+    ctx.restore();
+  }
 }
 
 function drawLanes() {
@@ -697,6 +801,7 @@ function loop(timestamp) {
 
   drawWaterBackground(timestamp / 1000);
   drawLanes();
+  drawConditionOverlays(timestamp / 1000);
   drawStartAndFinish();
   drawRipples();
   drawObstacles();
