@@ -115,6 +115,8 @@ let ripples = [];
 let obstacles = [];
 let envZones = [];
 let bgObjects = [];
+let competitors = [];
+let audience = [];
 let floatingWarnings = [];
 let gameState = "countdown"; // "countdown" | "playing" | "finished" | "lost"
 let countdownRemaining = LEVELS[1].countdownDuration;
@@ -202,6 +204,8 @@ function resetGame() {
   obstacles = createObstacles(startLane, currentLevel);
   envZones = generateRandomizedZones(currentLevel);
   bgObjects = createBackgroundObjects();
+  competitors = createCompetitors(startLane);
+  if (audience.length === 0) audience = createAudience();
   waterFlowActive = false;
   speedZoneTimer = 0;
   scorePenalty = 0;
@@ -242,6 +246,47 @@ function toggleWaterFlow() {
 function activateSpeedZone() {
   speedZoneTimer = SPEED_ZONE.duration;
   updateSwitchUI();
+}
+
+function createAudience() {
+  const spectators = [];
+  const colors = ["#f43f5e", "#38bdf8", "#facc15", "#a855f7", "#22c55e", "#fb923c"];
+  for (let x = 22; x < POOL.width - 15; x += 22) {
+    spectators.push({
+      x,
+      y: 12,
+      color: colors[Math.floor(Math.random() * colors.length)],
+      phase: Math.random() * Math.PI * 2,
+      speed: 3 + Math.random() * 3,
+    });
+  }
+  return spectators;
+}
+
+function createCompetitors(playerLane) {
+  const capColors = ["#38bdf8", "#f43f5e", "#fde047", "#a855f7", "#4ade80"];
+  const list = [];
+  for (let lane = 0; lane < POOL.laneCount; lane++) {
+    if (lane === playerLane) continue;
+    list.push({
+      lane,
+      x: POOL.startX - 18,
+      y: (lane + 0.5) * POOL.laneHeight,
+      speed: 65 + Math.random() * 35,
+      strokePhase: Math.random() * Math.PI * 2,
+      capColor: capColors[lane],
+    });
+  }
+  return list;
+}
+
+function updateCompetitors(dt) {
+  for (const c of competitors) {
+    c.strokePhase += dt * 9;
+    if (gameState === "playing" && c.x < POOL.finishX + 10) {
+      c.x += c.speed * dt;
+    }
+  }
 }
 
 function createBackgroundObjects() {
@@ -846,6 +891,7 @@ function update(dt, timestamp) {
   updateRipples(dt);
   updateObstacles(dt);
   updateBackgroundObjects(dt);
+  updateCompetitors(dt);
   checkObstacleCollisions();
 
   // Check finish line
@@ -1108,6 +1154,91 @@ function drawBackgroundObjects() {
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 2;
     ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawSpectatorStands(timeSec) {
+  // Top championship grandstand strip
+  ctx.save();
+  ctx.fillStyle = "#1e293b";
+  ctx.fillRect(0, 0, POOL.width, 24);
+  ctx.strokeStyle = "#475569";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, 24);
+  ctx.lineTo(POOL.width, 24);
+  ctx.stroke();
+
+  // Animated cheering audience
+  for (const s of audience) {
+    const cheer = Math.sin(timeSec * s.speed + s.phase) * 2.5;
+    ctx.fillStyle = s.color;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y + cheer, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Occasional stadium camera flash
+  if (Math.sin(timeSec * 13) > 0.96) {
+    const fx = ((timeSec * 317) % (POOL.width - 80)) + 40;
+    ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+    ctx.beginPath();
+    ctx.arc(fx, 11, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawStartingPlatforms() {
+  const laneH = POOL.laneHeight;
+  ctx.save();
+  for (let i = 0; i < POOL.laneCount; i++) {
+    const cy = (i + 0.5) * laneH;
+    // Starting block platform
+    ctx.fillStyle = "#e2e8f0";
+    ctx.fillRect(POOL.startX - 42, cy - 14, 24, 28);
+    ctx.strokeStyle = "#64748b";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(POOL.startX - 42, cy - 14, 24, 28);
+
+    // Block number
+    ctx.fillStyle = "#0f172a";
+    ctx.font = "bold 12px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(String(i + 1), POOL.startX - 30, cy);
+  }
+  ctx.restore();
+}
+
+function drawCompetitors() {
+  for (const c of competitors) {
+    ctx.save();
+    ctx.translate(c.x, c.y);
+
+    const armSwing = gameState === "playing" ? Math.sin(c.strokePhase) * 7 : 0;
+    ctx.strokeStyle = "#fed7aa";
+    ctx.lineWidth = 4;
+    ctx.lineCap = "round";
+
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(10 + armSwing, -13);
+    ctx.moveTo(0, 8);
+    ctx.lineTo(10 - armSwing, 13);
+    ctx.stroke();
+
+    ctx.fillStyle = "#334155";
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 14, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = c.capColor;
+    ctx.beginPath();
+    ctx.arc(11, 0, 6, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.restore();
   }
 }
@@ -1489,10 +1620,13 @@ function loop(timestamp) {
 
   drawWaterBackground(timestamp / 1000);
   drawLanes();
+  drawSpectatorStands(timestamp / 1000);
   drawConditionOverlays(timestamp / 1000);
   drawStartAndFinish();
+  drawStartingPlatforms();
   drawRipples();
   drawBackgroundObjects();
+  drawCompetitors();
   drawObstacles();
   drawPlayer();
   drawFloatingWarnings();
