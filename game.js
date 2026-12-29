@@ -34,6 +34,40 @@ const keys = {
   right: false,
 };
 
+const ADVANCED_SIM_DATA = {
+  stamina: {
+    exhaustedThreshold: 25,
+    restDelayOutside: 1.0,
+    restDelayInRecovery: 0.25,
+    recoveryMultiplier: 2.2,
+    rhythmCostMultiplier: 0.85,
+    mashCostMultiplier: 1.4,
+    headCurrentCostMultiplier: 1.2,
+    tailCurrentCostMultiplier: 0.75,
+  },
+  speedGovernor: {
+    rhythmSurgeMultiplier: 1.2,
+    rhythmSurgeDuration: 1.5,
+    hitSlowMultiplier: 0.65,
+    hitSlowDuration: 1.2,
+    speedZoneMultiplier: 1.35,
+    tailwindCurrentMultiplier: 1.15,
+    headCurrentMultiplier: 0.85,
+  },
+  environmentalSwitches: {
+    flowBoostAccel: 110,
+    speedZoneStartX: 340,
+    speedZoneEndX: 560,
+    speedZoneDuration: 5.0,
+  },
+  obstacles: {
+    hitCooldown: 0.65,
+    hitPenaltyPoints: 50,
+    hitStaminaLoss: 8,
+    hitKnockbackVx: -45,
+  },
+};
+
 const LEVELS = {
   1: {
     id: 1,
@@ -92,9 +126,9 @@ let lastTimestamp = 0;
 let waterFlowActive = false;
 let speedZoneTimer = 0;
 const SPEED_ZONE = {
-  startX: 340,
-  endX: 560,
-  duration: 5.0,
+  startX: ADVANCED_SIM_DATA.environmentalSwitches.speedZoneStartX,
+  endX: ADVANCED_SIM_DATA.environmentalSwitches.speedZoneEndX,
+  duration: ADVANCED_SIM_DATA.environmentalSwitches.speedZoneDuration,
 };
 
 function updateLevelUI() {
@@ -148,7 +182,7 @@ function resetGame() {
     staminaCostPerStroke: cfg.staminaCostPerStroke,
     staminaRegenRate: cfg.staminaRegenRate,
     exhausted: false,
-    exhaustedRecoveryThreshold: 25,
+    exhaustedRecoveryThreshold: ADVANCED_SIM_DATA.stamina.exhaustedThreshold,
     lastStrokeTime: 0,
     strokePhase: 0,
     idlePhase: 0,
@@ -271,7 +305,7 @@ function generateRandomizedZones(levelId) {
         endX,
         direction: 0,
         force: 0,
-        regenMultiplier: 2.2,
+        regenMultiplier: ADVANCED_SIM_DATA.stamina.recoveryMultiplier,
         label: "RECOVERY +",
       };
     }
@@ -484,9 +518,9 @@ function checkObstacleCollisions() {
     const minDist = player.radius + obs.radius - 3;
 
     if (dist < minDist) {
-      obs.cooldown = 0.65;
+      obs.cooldown = ADVANCED_SIM_DATA.obstacles.hitCooldown;
       player.hitFlash = 0.35;
-      player.slowTimer = 1.2;
+      player.slowTimer = ADVANCED_SIM_DATA.speedGovernor.hitSlowDuration;
       player.rhythmStreak = 0;
       player.rhythmSurgeTimer = 0;
 
@@ -498,15 +532,15 @@ function checkObstacleCollisions() {
         player.y = obs.y + ny * minDist;
       }
 
-      player.vx = Math.min(player.vx * 0.25, -45);
-      player.stamina = Math.max(0, player.stamina - 8);
-      scorePenalty += 50;
+      player.vx = Math.min(player.vx * 0.25, ADVANCED_SIM_DATA.obstacles.hitKnockbackVx);
+      player.stamina = Math.max(0, player.stamina - ADVANCED_SIM_DATA.obstacles.hitStaminaLoss);
+      scorePenalty += ADVANCED_SIM_DATA.obstacles.hitPenaltyPoints;
       updateStaminaUI();
       spawnRipple(obs.x, obs.y);
       floatingWarnings.push({
         x: player.x,
         y: player.y - 22,
-        text: "-50 PTS (SLOWED)",
+        text: `-${ADVANCED_SIM_DATA.obstacles.hitPenaltyPoints} PTS (SLOWED)`,
         alpha: 1,
       });
       break;
@@ -570,10 +604,10 @@ function triggerSwimStroke(nowMs) {
   let costMultiplier = 1.0;
   if (dtSinceLast >= 0.22 && dtSinceLast <= 0.65) {
     speedMultiplier = 1.35;
-    costMultiplier = 0.85;
+    costMultiplier = ADVANCED_SIM_DATA.stamina.rhythmCostMultiplier;
     player.rhythmStreak += 1;
     if (player.rhythmStreak >= 3) {
-      player.rhythmSurgeTimer = 1.5;
+      player.rhythmSurgeTimer = ADVANCED_SIM_DATA.speedGovernor.rhythmSurgeDuration;
       player.rhythmStreak = 0;
       floatingWarnings.push({
         x: player.x,
@@ -584,7 +618,7 @@ function triggerSwimStroke(nowMs) {
     }
   } else if (dtSinceLast < 0.14) {
     speedMultiplier = 0.4;
-    costMultiplier = 1.4;
+    costMultiplier = ADVANCED_SIM_DATA.stamina.mashCostMultiplier;
     player.rhythmStreak = 0;
   } else {
     player.rhythmStreak = 0;
@@ -593,7 +627,10 @@ function triggerSwimStroke(nowMs) {
   const activeZone = getActiveEnvZone();
   let currentCostFactor = 1.0;
   if (activeZone && activeZone.direction !== 0) {
-    currentCostFactor = activeZone.direction < 0 ? 1.2 : 0.75;
+    currentCostFactor =
+      activeZone.direction < 0
+        ? ADVANCED_SIM_DATA.stamina.headCurrentCostMultiplier
+        : ADVANCED_SIM_DATA.stamina.tailCurrentCostMultiplier;
   }
 
   const strokeCost = player.staminaCostPerStroke * costMultiplier * currentCostFactor;
@@ -705,7 +742,7 @@ function update(dt, timestamp) {
   const effectiveDragX = inSpeedZone ? player.dragX * 0.55 : player.dragX;
   player.vx -= player.vx * Math.min(1, effectiveDragX * dt);
   if (waterFlowActive) {
-    player.vx += 110 * dt;
+    player.vx += ADVANCED_SIM_DATA.environmentalSwitches.flowBoostAccel * dt;
   }
   const activeZone = getActiveEnvZone();
   if (activeZone && activeZone.direction !== 0) {
@@ -730,15 +767,20 @@ function update(dt, timestamp) {
     player.rhythmSurgeTimer = Math.max(0, player.rhythmSurgeTimer - dt);
   }
 
-  let maxAllowedX = inSpeedZone ? player.maxSpeedX * 1.35 : player.maxSpeedX;
+  let maxAllowedX = inSpeedZone
+    ? player.maxSpeedX * ADVANCED_SIM_DATA.speedGovernor.speedZoneMultiplier
+    : player.maxSpeedX;
   if (player.rhythmSurgeTimer > 0) {
-    maxAllowedX *= 1.2;
+    maxAllowedX *= ADVANCED_SIM_DATA.speedGovernor.rhythmSurgeMultiplier;
   }
   if (player.slowTimer > 0) {
-    maxAllowedX *= 0.65;
+    maxAllowedX *= ADVANCED_SIM_DATA.speedGovernor.hitSlowMultiplier;
   }
   if (activeZone && activeZone.direction !== 0) {
-    maxAllowedX *= activeZone.direction > 0 ? 1.15 : 0.85;
+    maxAllowedX *=
+      activeZone.direction > 0
+        ? ADVANCED_SIM_DATA.speedGovernor.tailwindCurrentMultiplier
+        : ADVANCED_SIM_DATA.speedGovernor.headCurrentMultiplier;
   }
   player.vx = Math.max(-player.maxSpeedX * 0.4, Math.min(maxAllowedX, player.vx));
   player.vy = Math.max(-player.maxSpeedY, Math.min(player.maxSpeedY, player.vy));
@@ -765,7 +807,9 @@ function update(dt, timestamp) {
 
   // Restore stamina gradually when resting (limited outside Recovery Zones)
   const isRecovery = activeZone && activeZone.type === "recovery";
-  const restDelay = isRecovery ? 0.25 : 1.0;
+  const restDelay = isRecovery
+    ? ADVANCED_SIM_DATA.stamina.restDelayInRecovery
+    : ADVANCED_SIM_DATA.stamina.restDelayOutside;
   const regenMultiplier = isRecovery ? activeZone.regenMultiplier : 1.0;
 
   const timeSinceStroke = (timestamp - player.lastStrokeTime) / 1000;
