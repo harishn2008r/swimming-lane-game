@@ -40,10 +40,13 @@ function resetGame() {
     vy: 0,
     lane: startLane,
     radius: 18,
-    maxSpeedX: 250,
-    maxSpeedY: 190,
-    accel: 950,
-    drag: 6.5,
+    maxSpeedX: 300,
+    maxSpeedY: 160,
+    accelY: 850,
+    dragX: 2.6,
+    dragY: 7.0,
+    strokeImpulse: 125,
+    lastStrokeTime: 0,
     strokePhase: 0,
     idlePhase: 0,
     kickPhase: 0,
@@ -72,6 +75,36 @@ function handleKeyDown(e) {
   if (key === "arrowleft" || key === "a") keys.left = true;
   if (key === "arrowright" || key === "d") keys.right = true;
   if (key === "r") resetGame();
+
+  // Timed key press for swimming strokes (ignore held key auto-repeat)
+  if (!e.repeat && (key === " " || key === "arrowright" || key === "d")) {
+    triggerSwimStroke(performance.now());
+  }
+}
+
+function triggerSwimStroke(nowMs) {
+  if (gameState === "finished") return;
+
+  if (gameState === "ready") {
+    gameState = "playing";
+    startTime = nowMs;
+    statusDisplay.textContent = "Swimming";
+  }
+
+  const dtSinceLast = (nowMs - player.lastStrokeTime) / 1000;
+  player.lastStrokeTime = nowMs;
+
+  // Timed rhythm window: 0.22s - 0.65s gives a clean boost; mashing (<0.14s) gives reduced power
+  let multiplier = 1.0;
+  if (dtSinceLast >= 0.22 && dtSinceLast <= 0.65) {
+    multiplier = 1.35;
+  } else if (dtSinceLast < 0.14) {
+    multiplier = 0.45;
+  }
+
+  player.vx = Math.min(player.maxSpeedX, player.vx + player.strokeImpulse * multiplier);
+  player.strokePhase += 1.2;
+  spawnRipple(player.x - 16, player.y + (Math.random() - 0.5) * 10);
 }
 
 function handleKeyUp(e) {
@@ -101,17 +134,12 @@ function update(dt, timestamp) {
     return;
   }
 
-  let dx = 0;
   let dy = 0;
 
-  if (keys.right) dx += 1;
-  if (keys.left) dx -= 1;
   if (keys.down) dy += 1;
   if (keys.up) dy -= 1;
 
-  player.moving = dx !== 0 || dy !== 0;
-
-  if (player.moving && gameState === "ready") {
+  if (dy !== 0 && gameState === "ready") {
     gameState = "playing";
     startTime = timestamp;
     statusDisplay.textContent = "Swimming";
@@ -122,51 +150,41 @@ function update(dt, timestamp) {
     timerDisplay.textContent = `${elapsedTime.toFixed(2)}s`;
   }
 
-  // Normalize diagonal input
-  if (dx !== 0 && dy !== 0) {
-    const inv = 1 / Math.SQRT2;
-    dx *= inv;
-    dy *= inv;
+  // Smooth water drag on horizontal velocity (driven by timed key presses)
+  player.vx -= player.vx * Math.min(1, player.dragX * dt);
+  if (keys.left) {
+    player.vx = Math.max(-player.maxSpeedX * 0.4, player.vx - 260 * dt);
   }
 
-  // Smooth acceleration & water drag
-  if (dx !== 0) {
-    player.vx += dx * player.accel * dt;
-  } else {
-    player.vx -= player.vx * Math.min(1, player.drag * dt);
-  }
-
+  // Smooth vertical movement within the assigned lane
   if (dy !== 0) {
-    player.vy += dy * player.accel * dt;
+    player.vy += dy * player.accelY * dt;
   } else {
-    player.vy -= player.vy * Math.min(1, player.drag * dt);
+    player.vy -= player.vy * Math.min(1, player.dragY * dt);
   }
 
-  // Clamp to max speeds
-  player.vx = Math.max(-player.maxSpeedX * 0.7, Math.min(player.maxSpeedX, player.vx));
+  player.vx = Math.max(-player.maxSpeedX * 0.4, Math.min(player.maxSpeedX, player.vx));
   player.vy = Math.max(-player.maxSpeedY, Math.min(player.maxSpeedY, player.vy));
 
   player.x += player.vx * dt;
   player.y += player.vy * dt;
 
-  // Keep player inside pool bounds
+  // Keep player inside pool horizontally and strictly inside their assigned lane vertically
   const minX = 28;
   const maxX = POOL.width - 24;
-  const minY = 22;
-  const maxY = POOL.height - 22;
+  const laneTop = player.lane * POOL.laneHeight + 18;
+  const laneBottom = (player.lane + 1) * POOL.laneHeight - 18;
 
   player.x = Math.max(minX, Math.min(maxX, player.x));
-  player.y = Math.max(minY, Math.min(maxY, player.y));
-
-  // Update current lane
-  const currentLane = Math.min(
-    POOL.laneCount - 1,
-    Math.max(0, Math.floor(player.y / POOL.laneHeight))
-  );
-  if (currentLane !== player.lane) {
-    player.lane = currentLane;
-    laneDisplay.textContent = String(player.lane + 1);
+  if (player.y <= laneTop) {
+    player.y = laneTop;
+    player.vy = Math.max(0, player.vy);
+  } else if (player.y >= laneBottom) {
+    player.y = laneBottom;
+    player.vy = Math.min(0, player.vy);
   }
+
+  player.moving = Math.hypot(player.vx, player.vy) > 15;
 
   // Animate swimming stroke, flutter kick, or idle float
   const speed = Math.hypot(player.vx, player.vy);
