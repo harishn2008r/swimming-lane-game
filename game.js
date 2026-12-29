@@ -652,6 +652,7 @@ function updateStaminaUI() {
   }
 }
 function handleKeyDown(e) {
+  const key = e.key.toLowerCase();
   if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) {
     e.preventDefault();
   }
@@ -667,7 +668,6 @@ function handleKeyDown(e) {
   if (!e.repeat && key === "f") toggleWaterFlow();
   if (!e.repeat && key === "z") activateSpeedZone();
 
-  // Timed key press for swimming strokes (ignore held key auto-repeat)
   if (!e.repeat && (key === " " || key === "arrowright" || key === "d")) {
     triggerSwimStroke(performance.now());
   }
@@ -736,11 +736,33 @@ function triggerSwimStroke(nowMs) {
 }
 
 function handleKeyUp(e) {
-function handleKeyDown(e) {
+  const key = e.key.toLowerCase();
   if (key === "arrowup" || key === "w") keys.up = false;
   if (key === "arrowdown" || key === "s") keys.down = false;
   if (key === "arrowleft" || key === "a") keys.left = false;
   if (key === "arrowright" || key === "d") keys.right = false;
+}
+
+function handleKeyDown(e) {
+  const key = e.key.toLowerCase();
+  if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) {
+    e.preventDefault();
+  }
+
+  if (key === "arrowup" || key === "w") keys.up = true;
+  if (key === "arrowdown" || key === "s") keys.down = true;
+  if (key === "arrowleft" || key === "a") keys.left = true;
+  if (key === "arrowright" || key === "d") keys.right = true;
+  if (key === "r") resetGame();
+  if (key === "n" && gameState === "finished" && currentLevel < 4) {
+    selectLevel(currentLevel + 1);
+  }
+  if (!e.repeat && key === "f") toggleWaterFlow();
+  if (!e.repeat && key === "z") activateSpeedZone();
+
+  if (!e.repeat && (key === " " || key === "arrowright" || key === "d")) {
+    triggerSwimStroke(performance.now());
+  }
 }
 
 window.addEventListener("keydown", handleKeyDown);
