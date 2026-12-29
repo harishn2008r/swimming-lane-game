@@ -62,8 +62,7 @@ let unlockedLevel = Number(localStorage.getItem("swim_unlocked_level") || "1");
 let player;
 let ripples = [];
 let obstacles = [];
-let waterCurrents = [];
-let recoveryZones = [];
+let envZones = [];
 let floatingWarnings = [];
 let gameState = "countdown"; // "countdown" | "playing" | "finished" | "lost"
 let countdownRemaining = LEVELS[1].countdownDuration;
@@ -137,8 +136,7 @@ function resetGame() {
   ripples = [];
   floatingWarnings = [];
   obstacles = createObstacles(startLane, currentLevel);
-  waterCurrents = createCurrents(currentLevel);
-  recoveryZones = createRecoveryZones(currentLevel);
+  envZones = generateRandomizedZones(currentLevel);
   waterFlowActive = false;
   speedZoneTimer = 0;
   scorePenalty = 0;
@@ -181,36 +179,64 @@ function activateSpeedZone() {
   updateSwitchUI();
 }
 
-function createRecoveryZones(levelId) {
-  if (levelId === 2) {
-    return [
-      { startX: 320, endX: 400, regenMultiplier: 2.2 },
-      { startX: 615, endX: 665, regenMultiplier: 2.2 },
-    ];
+function generateRandomizedZones(levelId) {
+  const zoneCount = levelId === 2 ? 3 : 2;
+  const poolStart = 175;
+  const poolEnd = 785;
+  const slotWidth = (poolEnd - poolStart) / zoneCount;
+
+  // Build a randomized sequence of zone types; ensure at least one recovery zone
+  const types = ["recovery", Math.random() < 0.5 ? "head" : "tail"];
+  if (zoneCount === 3) {
+    types.push(Math.random() < 0.6 ? "head" : "tail");
   }
-  return [{ startX: 470, endX: 555, regenMultiplier: 2.2 }];
+  // Shuffle types
+  for (let i = types.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [types[i], types[j]] = [types[j], types[i]];
+  }
+
+  return types.map((type, idx) => {
+    const slotStart = poolStart + idx * slotWidth;
+    const width = 95 + Math.floor(Math.random() * 45);
+    const maxOffset = Math.max(0, slotWidth - width - 16);
+    const startX = Math.round(slotStart + 8 + Math.random() * maxOffset);
+    const endX = startX + width;
+
+    if (type === "recovery") {
+      return {
+        type,
+        startX,
+        endX,
+        direction: 0,
+        force: 0,
+        regenMultiplier: 2.2,
+        label: "RECOVERY +",
+      };
+    }
+
+    const isHead = type === "head";
+    const baseForce = levelId === 2 ? 140 : 80;
+    const force = baseForce + Math.floor(Math.random() * 35);
+    return {
+      type,
+      startX,
+      endX,
+      direction: isHead ? -1 : 1,
+      force,
+      regenMultiplier: 1.0,
+      label: isHead ? "HEAD CURRENT ◀" : "TAIL CURRENT ▶",
+    };
+  });
 }
 
-function getActiveRecoveryZone() {
-  for (const rz of recoveryZones) {
-    if (player.x >= rz.startX && player.x <= rz.endX) {
-      return rz;
+function getActiveEnvZone() {
+  for (const zone of envZones) {
+    if (player.x >= zone.startX && player.x <= zone.endX) {
+      return zone;
     }
   }
   return null;
-}
-
-function createCurrents(levelId) {
-  if (levelId === 2) {
-    return [
-      { startX: 170, endX: 310, direction: -1, force: 145, label: "HEAD CURRENT ◀" },
-      { startX: 460, endX: 610, direction: 1, force: 130, label: "TAIL CURRENT ▶" },
-      { startX: 670, endX: 790, direction: -1, force: 165, label: "STRONG CURRENT ◀" },
-    ];
-  }
-  return [
-    { startX: 300, endX: 460, direction: -1, force: 75, label: "HEAD CURRENT ◀" },
-  ];
 }
 
 function createObstacles(laneIndex, levelId) {
@@ -439,15 +465,6 @@ function handleKeyDown(e) {
   }
 }
 
-function getActiveCurrent() {
-  for (const cur of waterCurrents) {
-    if (player.x >= cur.startX && player.x <= cur.endX) {
-      return cur;
-    }
-  }
-  return null;
-}
-
 function triggerSwimStroke(nowMs) {
   if (gameState !== "playing") return;
 
@@ -472,10 +489,10 @@ function triggerSwimStroke(nowMs) {
     costMultiplier = 1.4;
   }
 
-  const activeCurrent = getActiveCurrent();
+  const activeZone = getActiveEnvZone();
   let currentCostFactor = 1.0;
-  if (activeCurrent) {
-    currentCostFactor = activeCurrent.direction < 0 ? 1.2 : 0.75;
+  if (activeZone && activeZone.direction !== 0) {
+    currentCostFactor = activeZone.direction < 0 ? 1.2 : 0.75;
   }
 
   const strokeCost = player.staminaCostPerStroke * costMultiplier * currentCostFactor;
@@ -588,9 +605,9 @@ function update(dt, timestamp) {
   if (waterFlowActive) {
     player.vx += 110 * dt;
   }
-  const activeCurrent = getActiveCurrent();
-  if (activeCurrent) {
-    player.vx += activeCurrent.direction * activeCurrent.force * dt;
+  const activeZone = getActiveEnvZone();
+  if (activeZone && activeZone.direction !== 0) {
+    player.vx += activeZone.direction * activeZone.force * dt;
   }
   if (keys.left) {
     player.vx = Math.max(-player.maxSpeedX * 0.4, player.vx - 260 * dt);
@@ -604,8 +621,8 @@ function update(dt, timestamp) {
   }
 
   let maxAllowedX = inSpeedZone ? player.maxSpeedX * 1.35 : player.maxSpeedX;
-  if (activeCurrent) {
-    maxAllowedX *= activeCurrent.direction > 0 ? 1.15 : 0.85;
+  if (activeZone && activeZone.direction !== 0) {
+    maxAllowedX *= activeZone.direction > 0 ? 1.15 : 0.85;
   }
   player.vx = Math.max(-player.maxSpeedX * 0.4, Math.min(maxAllowedX, player.vx));
   player.vy = Math.max(-player.maxSpeedY, Math.min(player.maxSpeedY, player.vy));
@@ -631,9 +648,9 @@ function update(dt, timestamp) {
   player.moving = Math.hypot(player.vx, player.vy) > 15;
 
   // Restore stamina gradually when resting (faster inside a Recovery Zone)
-  const activeRecovery = getActiveRecoveryZone();
-  const restDelay = activeRecovery ? 0.25 : 0.6;
-  const regenMultiplier = activeRecovery ? activeRecovery.regenMultiplier : 1.0;
+  const isRecovery = activeZone && activeZone.type === "recovery";
+  const restDelay = isRecovery ? 0.25 : 0.6;
+  const regenMultiplier = isRecovery ? activeZone.regenMultiplier : 1.0;
 
   const timeSinceStroke = (timestamp - player.lastStrokeTime) / 1000;
   if (timeSinceStroke > restDelay && player.stamina < player.maxStamina) {
@@ -723,60 +740,56 @@ function drawConditionOverlays(timeSec) {
   const laneTop = player.lane * POOL.laneHeight;
   const laneH = POOL.laneHeight;
 
-  // Special recovery zones
-  for (const rz of recoveryZones) {
-    const width = rz.endX - rz.startX;
+  // Unified environmental zones (recovery, head current, tail current)
+  for (const zone of envZones) {
+    const width = zone.endX - zone.startX;
     ctx.save();
-    ctx.fillStyle = "rgba(34, 197, 94, 0.2)";
-    ctx.fillRect(rz.startX, laneTop + 4, width, laneH - 8);
 
-    ctx.strokeStyle = "rgba(74, 222, 128, 0.75)";
-    ctx.lineWidth = 2;
-    ctx.setLineDash([5, 4]);
-    ctx.strokeRect(rz.startX, laneTop + 4, width, laneH - 8);
-    ctx.setLineDash([]);
+    if (zone.type === "recovery") {
+      ctx.fillStyle = "rgba(34, 197, 94, 0.2)";
+      ctx.fillRect(zone.startX, laneTop + 4, width, laneH - 8);
 
-    ctx.fillStyle = "#bbf7d0";
-    ctx.font = "bold 11px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("RECOVERY +", rz.startX + width / 2, laneTop + 16);
-    ctx.restore();
-  }
+      ctx.strokeStyle = "rgba(74, 222, 128, 0.75)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      ctx.strokeRect(zone.startX, laneTop + 4, width, laneH - 8);
+      ctx.setLineDash([]);
 
-  // Challenging pool water current zones with clear direction indicators
-  for (const cur of waterCurrents) {
-    const width = cur.endX - cur.startX;
-    const isTail = cur.direction > 0;
-    ctx.save();
-    ctx.fillStyle = isTail
-      ? "rgba(56, 189, 248, 0.22)"
-      : "rgba(249, 115, 22, 0.22)";
-    ctx.fillRect(cur.startX, laneTop + 4, width, laneH - 8);
+      ctx.fillStyle = "#bbf7d0";
+      ctx.font = "bold 11px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(zone.label, zone.startX + width / 2, laneTop + 16);
+    } else {
+      const isTail = zone.direction > 0;
+      ctx.fillStyle = isTail
+        ? "rgba(56, 189, 248, 0.22)"
+        : "rgba(249, 115, 22, 0.22)";
+      ctx.fillRect(zone.startX, laneTop + 4, width, laneH - 8);
 
-    // Animated directional chevrons
-    ctx.strokeStyle = isTail
-      ? "rgba(186, 230, 253, 0.75)"
-      : "rgba(253, 186, 116, 0.8)";
-    ctx.lineWidth = 2.5;
-    const spacing = 28;
-    const offset = ((timeSec * 70) % spacing) * cur.direction;
-    const midY = laneTop + laneH * 0.5;
+      ctx.strokeStyle = isTail
+        ? "rgba(186, 230, 253, 0.75)"
+        : "rgba(253, 186, 116, 0.8)";
+      ctx.lineWidth = 2.5;
+      const spacing = 28;
+      const offset = ((timeSec * 70) % spacing) * zone.direction;
+      const midY = laneTop + laneH * 0.5;
 
-    for (let x = cur.startX + 16; x < cur.endX - 12; x += spacing) {
-      const cx = x + offset;
-      if (cx < cur.startX + 8 || cx > cur.endX - 8) continue;
-      ctx.beginPath();
-      ctx.moveTo(cx - 5 * cur.direction, midY - 7);
-      ctx.lineTo(cx + 4 * cur.direction, midY);
-      ctx.lineTo(cx - 5 * cur.direction, midY + 7);
-      ctx.stroke();
+      for (let x = zone.startX + 16; x < zone.endX - 12; x += spacing) {
+        const cx = x + offset;
+        if (cx < zone.startX + 8 || cx > zone.endX - 8) continue;
+        ctx.beginPath();
+        ctx.moveTo(cx - 5 * zone.direction, midY - 7);
+        ctx.lineTo(cx + 4 * zone.direction, midY);
+        ctx.lineTo(cx - 5 * zone.direction, midY + 7);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = isTail ? "#bae6fd" : "#fed7aa";
+      ctx.font = "bold 11px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(zone.label, zone.startX + width / 2, laneTop + laneH - 10);
     }
 
-    // Clear direction label
-    ctx.fillStyle = isTail ? "#bae6fd" : "#fed7aa";
-    ctx.font = "bold 11px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText(cur.label, cur.startX + width / 2, laneTop + laneH - 10);
     ctx.restore();
   }
 
