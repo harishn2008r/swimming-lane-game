@@ -73,8 +73,10 @@ function resetGame() {
     strokeImpulse: 125,
     stamina: 100,
     maxStamina: 100,
-    staminaCostPerStroke: 10,
-    staminaRegenRate: 18,
+    staminaCostPerStroke: 13,
+    staminaRegenRate: 14,
+    exhausted: false,
+    exhaustedRecoveryThreshold: 25,
     lastStrokeTime: 0,
     strokePhase: 0,
     idlePhase: 0,
@@ -180,14 +182,14 @@ function checkObstacleCollisions() {
 function updateStaminaUI() {
   const pct = Math.max(0, Math.min(100, Math.round(player.stamina)));
   staminaFill.style.width = `${pct}%`;
-  staminaDisplay.textContent = `${pct}%`;
+  staminaDisplay.textContent = player.exhausted ? `${pct}% (Tired)` : `${pct}%`;
 
-  if (pct > 50) {
-    staminaFill.style.backgroundColor = "#22c55e";
-  } else if (pct > 25) {
-    staminaFill.style.backgroundColor = "#eab308";
-  } else {
+  if (player.exhausted || pct <= 25) {
     staminaFill.style.backgroundColor = "#ef4444";
+  } else if (pct > 50) {
+    staminaFill.style.backgroundColor = "#22c55e";
+  } else {
+    staminaFill.style.backgroundColor = "#eab308";
   }
 }
 function handleKeyDown(e) {
@@ -212,32 +214,36 @@ function handleKeyDown(e) {
 function triggerSwimStroke(nowMs) {
   if (gameState !== "playing") return;
 
+  // Strict stamina cap: exhausted swimmers must rest until 25% stamina
+  if (player.exhausted) {
+    player.vx = Math.min(player.maxSpeedX * 0.25, player.vx + 20);
+    spawnRipple(player.x - 12, player.y);
+    return;
+  }
+
   const dtSinceLast = (nowMs - player.lastStrokeTime) / 1000;
   player.lastStrokeTime = nowMs;
 
-  // Timed rhythm window: 0.22s - 0.65s gives a clean boost; mashing (<0.14s) gives reduced power
-  let multiplier = 1.0;
+  // Timed rhythm window: 0.22s - 0.65s is efficient; mashing (<0.14s) wastes stamina
+  let speedMultiplier = 1.0;
+  let costMultiplier = 1.0;
   if (dtSinceLast >= 0.22 && dtSinceLast <= 0.65) {
-    multiplier = 1.35;
+    speedMultiplier = 1.35;
+    costMultiplier = 0.85;
   } else if (dtSinceLast < 0.14) {
-    multiplier = 0.45;
+    speedMultiplier = 0.4;
+    costMultiplier = 1.4;
   }
 
-  // Consume stamina; exhausted swimmers get a much weaker stroke and lower top speed
-  let staminaFactor = 1.0;
-  if (player.stamina >= player.staminaCostPerStroke) {
-    player.stamina = Math.max(0, player.stamina - player.staminaCostPerStroke);
-  } else if (player.stamina > 0) {
-    staminaFactor = player.stamina / player.staminaCostPerStroke;
-    player.stamina = 0;
-  } else {
-    staminaFactor = 0.25;
+  const strokeCost = player.staminaCostPerStroke * costMultiplier;
+  player.stamina = Math.max(0, Math.min(player.maxStamina, player.stamina - strokeCost));
+  if (player.stamina <= 0) {
+    player.exhausted = true;
   }
 
-  const effectiveMaxX = player.stamina > 0 ? player.maxSpeedX : player.maxSpeedX * 0.45;
   player.vx = Math.min(
-    effectiveMaxX,
-    player.vx + player.strokeImpulse * multiplier * staminaFactor
+    player.maxSpeedX,
+    player.vx + player.strokeImpulse * speedMultiplier
   );
   player.strokePhase += 1.2;
   spawnRipple(player.x - 16, player.y + (Math.random() - 0.5) * 10);
@@ -359,13 +365,16 @@ function update(dt, timestamp) {
 
   player.moving = Math.hypot(player.vx, player.vy) > 15;
 
-  // Restore stamina gradually when resting (not stroking recently)
+  // Restore stamina gradually when resting (not stroking for 0.6s)
   const timeSinceStroke = (timestamp - player.lastStrokeTime) / 1000;
-  if (timeSinceStroke > 0.45 && player.stamina < player.maxStamina) {
+  if (timeSinceStroke > 0.6 && player.stamina < player.maxStamina) {
     player.stamina = Math.min(
       player.maxStamina,
       player.stamina + player.staminaRegenRate * dt
     );
+    if (player.exhausted && player.stamina >= player.exhaustedRecoveryThreshold) {
+      player.exhausted = false;
+    }
     updateStaminaUI();
   }
 
